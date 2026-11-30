@@ -72,7 +72,7 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                             for item in data['data']:
                                 if set(item) != {'id', 'name', 'description', 'price', 'isAvailable'} or not isinstance(item['name'], str) or type(item['price']) is not int or item['price'] < 0 or type(item['isAvailable']) is not bool:
                                     raise ValueError('Invalid menu item')
-                        if len(cards) < 3:
+                        if len(cards) < 3 and not (resource == 'menu' and any(card['type'] == 'menu' for card in cards)):
                             cards.append({'type': resource, 'data': data['data']})
                         return data
                     except Exception as error:
@@ -101,32 +101,79 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     if type(party_size) is not int or not 1 <= party_size <= 12:
                         raise ValueError('Invalid party size')
                     return await read('availability', {'date': date, 'time': time, 'partySize': str(party_size)})
+                def make_order_proposal(item: dict, quantity: int) -> dict:
+                    if type(quantity) is not int or not 1 <= quantity <= 20:
+                        raise ValueError('Invalid quantity')
+                    if not item['isAvailable']:
+                        return {'status': 'unavailable', 'message': 'Menu tidak ditemukan atau sedang habis.'}
+                    proposal = {'status': 'proposal', 'item': {'id': item['id'], 'name': item['name'], 'quantity': quantity, 'unitPrice': item['price'], 'subtotal': item['price'] * quantity}, 'next': 'customer_confirmation'}
+                    proposals.append(proposal)
+                    return proposal
+                def rupiah(amount: int) -> str:
+                    return 'Rp' + f'{amount:,}'.replace(',', '.')
                 async def prepare_order(item_name: str, quantity: int = 1) -> dict:
                     """Prepare a structured order proposal from the current menu without charging or creating an order."""
                     if not isinstance(item_name, str) or not item_name.strip() or len(item_name) > 120:
                         raise ValueError('Invalid item name')
-                    if type(quantity) is not int or not 1 <= quantity <= 20:
-                        raise ValueError('Invalid quantity')
                     menu_result = await read('menu')
                     wanted = item_name.casefold().strip()
                     matches = [item for item in menu_result['data'] if item['name'].casefold() == wanted and item['isAvailable']]
                     if len(matches) != 1:
                         return {'status': 'unavailable', 'message': 'Menu tidak ditemukan atau sedang habis.'}
-                    item = matches[0]
-                    proposal = {'status': 'proposal', 'item': {'id': item['id'], 'name': item['name'], 'quantity': quantity, 'unitPrice': item['price'], 'subtotal': item['price'] * quantity}, 'next': 'customer_confirmation'}
-                    proposals.append(proposal)
-                    return proposal
-                if isinstance(history, list) and history and re.search(r"\b(?:satu|1|dua|2|tiga|3|empat|4|lima|\d+)\s*(?:porsi|bungkus|pcs|buah)?\b", prompt.casefold()):
+                    return make_order_proposal(matches[0], quantity)
+                quantity_pattern = re.compile(r'\b(?P<quantity>\d+|satu|dua|tiga|empat|lima)\s*(?:porsi|bungkus|pcs|buah)?\b', re.IGNORECASE)
+                wants_order = re.search(r'\b(?:pesan|pesen|memesan|pesankan|order|siapkan|susun|buatkan|tambahkan|tambah|ambil|ambilkan)\b', prompt, re.IGNORECASE)
+                menu_result = None
+                if wants_order and not asks_reservation(prompt):
+                    menu_result = await read('menu')
+                    quantity_words = {'satu': 1, 'dua': 2, 'tiga': 3, 'empat': 4, 'lima': 5}
+                    menu_names = sorted((item['name'] for item in menu_result['data']), key=len, reverse=True)
+                    name_pattern = '|'.join(re.escape(name) for name in menu_names)
+                    quantity_token = r'\d+|satu|dua|tiga|empat|lima'
+                    item_pattern = re.compile(r'(?:(?P<quantity_before>' + quantity_token + r')\s*(?:porsi|bungkus|pcs|buah)?\s*(?P<name_before>' + name_pattern + r')|(?P<name_after>' + name_pattern + r')\s*(?P<quantity_after>' + quantity_token + r')(?:\s*(?:porsi|bungkus|pcs|buah))?)\b', re.IGNORECASE) if name_pattern else None
+                    quantities = list(quantity_pattern.finditer(prompt))
+                    requested = list(item_pattern.finditer(prompt)) if item_pattern else []
+                    requested_quantities = [match.start('quantity_before') if match.group('quantity_before') else match.start('quantity_after') for match in requested]
+                    if requested and requested_quantities == [match.start('quantity') for match in quantities]:
+                        grouped = {}
+                        for match in requested:
+                            name = match.group('name_before') or match.group('name_after')
+                            raw_quantity = (match.group('quantity_before') or match.group('quantity_after')).casefold()
+                            item = next(item for item in menu_result['data'] if item['name'].casefold() == name.casefold())
+                            quantity = quantity_words.get(raw_quantity, int(raw_quantity) if raw_quantity.isdigit() else 1)
+                            grouped[item['id']] = (item, grouped.get(item['id'], (item, 0))[1] + quantity)
+                        if 1 <= len(grouped) <= 3 and all(quantity <= 20 for _, quantity in grouped.values()):
+                            if not all(item['isAvailable'] for item, _ in grouped.values()):
+                                return 'Ada menu yang sedang habis. Silakan pilih menu lain dari daftar yang tersedia.'
+                            prepared = [make_order_proposal(item, quantity) for item, quantity in grouped.values()]
+                            if all(proposal.get('status') == 'proposal' for proposal in prepared):
+                                total = sum(proposal['item']['subtotal'] for proposal in prepared)
+                                items = ', '.join(f"{proposal['item']['quantity']} porsi {proposal['item']['name']}" for proposal in prepared)
+                                return f"Usulan {items}, total {rupiah(total)}. Belum dibuat; pilih tombol item untuk menambahkannya ke draft."
+                            return next((proposal['message'] for proposal in prepared if proposal.get('status') != 'proposal'), 'Menu tidak tersedia.')
+                        if grouped and not all(quantity <= 20 for _, quantity in grouped.values()):
+                            return 'Jumlah per menu maksimal 20 porsi. Silakan sesuaikan usulan.'
+                        if len(grouped) > 3:
+                            return 'Satu usulan dapat memuat maksimal tiga jenis menu. Silakan pilih tiga menu terlebih dahulu.'
+                if re.search(r'\b(?:nama|namanya)\b.*\b(?:restoran|rumah makan)\b|\b(?:restoran|rumah makan)\b.*\b(?:nama|namanya)\b', prompt, re.IGNORECASE):
+                    profile = await get_restaurant_info()
+                    cards.clear()
+                    return profile['data']['name'] + '.'
+                context_order_intent = re.search(r'\b(?:ambil|ambilkan|pesan|pesen|pesankan|siapkan|tambahkan|tambah|yang tadi|yang itu|item tadi)\b', prompt, re.IGNORECASE)
+                if isinstance(history, list) and history and context_order_intent and quantity_pattern.search(prompt) and not asks_reservation(prompt):
                     previous = " ".join(str(entry.get("content", "")) for entry in history if isinstance(entry, dict))
-                    menu_result = await read("menu")
-                    candidates = [item for item in menu_result["data"] if item["isAvailable"] and any(token in previous.casefold() for token in item["name"].casefold().split() if len(token) > 3)]
+                    menu_result = menu_result or await read("menu")
+                    current_words = set(re.findall(r'\w+', prompt.casefold()))
+                    mentions_menu_now = any(token in current_words for item in menu_result['data'] for token in item['name'].casefold().split() if len(token) > 3)
+                    candidates = [item for item in menu_result["data"] if item["isAvailable"] and item["name"].casefold() in previous.casefold()] if not mentions_menu_now else []
                     if len(candidates) == 1:
-                        words = {"satu": 1, "dua": 2, "tiga": 3, "empat": 4, "lima": 5}
-                        match = re.search(r"\b(\d+|satu|dua|tiga|empat|lima)\b", prompt.casefold())
-                        raw_quantity = match.group(1) if match else "1"
-                        quantity = max(1, min(20, words[raw_quantity] if raw_quantity in words else int(raw_quantity)))
+                        match = quantity_pattern.search(prompt)
+                        raw_quantity = match.group('quantity').casefold()
+                        quantity = max(1, min(20, quantity_words.get(raw_quantity, int(raw_quantity) if raw_quantity.isdigit() else 1)))
                         proposal = await prepare_order(candidates[0]["name"], quantity)
-                        return f"Saya siapkan {quantity} porsi {candidates[0]['name']} untuk dibungkus. Silakan lanjutkan melalui tombol pesanan."
+                        if proposal.get('status') == 'proposal':
+                            return f"Usulan {quantity} porsi {candidates[0]['name']}, total {rupiah(proposal['item']['subtotal'])}. Belum dibuat; lanjutkan melalui tombol pesanan."
+                        return proposal['message']
                 prefetched = None
                 if knowledge_question(prompt):
                     if len(prompt) > 500:

@@ -77,6 +77,53 @@ test('pending request blocks duplicate send and Escape returns focus', async ({ 
   await expect(page.getByRole('button', { name: 'Tanya restoran', exact: true })).toBeFocused();
 });
 
+test('order proposal shows API-priced subtotal before local draft is added', async ({ page }) => {
+  await session(page);
+  let orderRequests = 0;
+  await page.route('**/chat/orders', route => { orderRequests++; return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
+  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    input: 'Kalau dua porsi Rendang berapa?', message: 'Saya siapkan 2 porsi Rendang sapi.',
+    cards: [{ type: 'menu', data: [{ id: '123e4567-e89b-12d3-a456-426614174000', name: 'Rendang sapi', description: '', price: 35000, isAvailable: true }] }],
+    actions: [{ id: 'order-rendang', type: 'order', label: 'Tambah Rendang sapi ke pesanan', itemId: '123e4567-e89b-12d3-a456-426614174000', quantity: 2 }],
+  }) }));
+  await open(page);
+  await page.getByLabel('Pesan untuk asisten').fill('Kalau dua porsi Rendang berapa?');
+  await page.getByLabel('Pesan untuk asisten').press('Enter');
+  await expect(page.getByRole('button', { name: /Tambah Rendang sapi ke pesanan/ })).toContainText(/2 × Rp\s?35\.000 = Rp\s?70\.000/);
+  await expect(page.getByRole('button', { name: /Tambah Rendang sapi ke pesanan/ })).toContainText('Draft saja');
+  expect(orderRequests).toBe(0);
+});
+
+test('multi-item proposal can be reviewed in the local draft without creating an order', async ({ page }) => {
+  await session(page);
+  let orderRequests = 0;
+  await page.route('**/chat/orders', route => { orderRequests++; return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
+  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    input: 'Siapkan 2 porsi Rendang sapi dan 1 porsi Dendeng balado',
+    message: 'Usulan 2 porsi Rendang sapi, 1 porsi Dendeng balado, total Rp108.000. Belum dibuat.',
+    cards: [{ type: 'menu', data: [
+      { id: '123e4567-e89b-12d3-a456-426614174000', name: 'Rendang sapi', description: '', price: 35000, isAvailable: true },
+      { id: '123e4567-e89b-12d3-a456-426614174001', name: 'Dendeng balado', description: '', price: 38000, isAvailable: true },
+    ] }],
+    actions: [
+      { id: 'order-rendang', type: 'order', label: 'Tambah Rendang sapi ke pesanan', itemId: '123e4567-e89b-12d3-a456-426614174000', quantity: 2 },
+      { id: 'order-dendeng', type: 'order', label: 'Tambah Dendeng balado ke pesanan', itemId: '123e4567-e89b-12d3-a456-426614174001', quantity: 1 },
+    ],
+  }) }));
+  await open(page);
+  await page.getByLabel('Pesan untuk asisten').fill('Siapkan 2 porsi Rendang sapi dan 1 porsi Dendeng balado');
+  await page.getByLabel('Pesan untuk asisten').press('Enter');
+  const rendang = page.getByRole('button', { name: /Tambah Rendang sapi ke pesanan/ });
+  const dendeng = page.getByRole('button', { name: /Tambah Dendeng balado ke pesanan/ });
+  await expect(rendang).toContainText(/2 × Rp\s?35\.000 = Rp\s?70\.000/);
+  await expect(dendeng).toContainText(/1 × Rp\s?38\.000 = Rp\s?38\.000/);
+  await rendang.click();
+  await dendeng.click();
+  await expect(page.getByText('Pilihan pesanan · 2 item')).toBeVisible();
+  await expect(page.locator('.sela-order-heading')).toContainText(/Rp\s?108\.000/);
+  expect(orderRequests).toBe(0);
+});
+
 test('availability action prefills only non-private reservation details', async ({ page }) => {
   await session(page);
   await page.route('**/reservation/*', route => route.fulfill({ status: 403, contentType: 'application/json', body: '{}' }));

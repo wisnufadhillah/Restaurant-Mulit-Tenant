@@ -50,6 +50,7 @@
 .sela-chat-shortcuts button { display: grid; align-items: center; min-width: 0; background: #fffdf7; border: 1px solid #c9cfbf; border-radius: 12px; padding: 10px 8px; min-height: 48px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
 .sela-chat-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .sela-chat-actions button { background: var(--senja-paper); border: 1px solid #b8c4b6; border-radius: 12px; padding: 8px 12px; min-height: 40px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.sela-chat-actions button small { display: block; margin-top: 3px; font-size: 11px; font-weight: 400; }
 .sela-chat-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; margin-top: 0; }
 .sela-chat-composer textarea { width: 100%; min-width: 0; max-height: 112px; resize: none; overflow-y: hidden; scrollbar-width: thin; border: 1px solid #b8c4b6; border-radius: 12px; background: var(--senja-paper); font: inherit; font-size: 13px; line-height: 18px; padding: 11px 12px; color: #183e2c; box-sizing: border-box; min-height: 44px; }
 .sela-chat-composer textarea::placeholder { color: #686d60; opacity: 1; }

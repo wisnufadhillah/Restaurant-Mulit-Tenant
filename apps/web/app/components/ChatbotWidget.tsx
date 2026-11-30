@@ -35,9 +35,9 @@ function ChatCard({ card, onAdd }: { card: Card; onAdd?: (item: MenuItem) => voi
   </div>;
 }
 
-function ChatActions({ actions, onAction, disabled }: { actions: Action[]; onAction: (action: Action) => void; disabled: boolean }) {
+function ChatActions({ actions, menuItems, onAction, disabled }: { actions: Action[]; menuItems: MenuItem[]; onAction: (action: Action) => void; disabled: boolean }) {
   if (!actions.length) return null;
-  return <div className="sela-chat-actions" role="group" aria-label="Pilihan tindakan">{actions.map(action => <button key={action.id} type="button" disabled={disabled} onClick={() => onAction(action)}>{action.label}</button>)}</div>;
+  return <div className="sela-chat-actions" role="group" aria-label="Pilihan tindakan">{actions.map(action => { const item = action.type === "order" ? menuItems.find(menuItem => menuItem.id === action.itemId) : undefined; return <button key={action.id} type="button" disabled={disabled} onClick={() => onAction(action)}>{action.label}{item && action.type === "order" && <small>{action.quantity} × {currency.format(item.price)} = {currency.format(item.price * action.quantity)} · Draft saja</small>}</button>; })}</div>;
 }
 
 export default function ChatbotWidget() {
@@ -233,7 +233,7 @@ export default function ChatbotWidget() {
       <header className="sela-chat-header"><span className="sela-chat-avatar" aria-hidden="true">DS</span><div><h2 id="assistant-heading">Asisten Dapur Sela</h2><p>Menu, jam buka, dan info kunjungan</p></div><button type="button" className="sela-chat-close" aria-label="Tutup chat" onClick={close}>×</button></header>
       <div className="sela-chat-log" ref={log} role="log" aria-live="polite" aria-label="Percakapan restoran" aria-busy={pending}>
         {messages.length === 0 && <div className="sela-chat-bubble sela-chat-assistant sela-chat-welcome"><p className="sela-chat-welcome-kicker">Selamat datang di Dapur Sela</p><p>Butuh rekomendasi menu, jam buka, atau info kunjungan? Saya siap bantu.</p></div>}
-        {messages.map((item, index) => <div key={index} className={`sela-chat-bubble sela-chat-${item.sender}`}><span className="sela-chat-sr-only">{item.sender === "user" ? "Kamu" : "Asisten"}:</span><p>{item.text}</p>{item.cards?.map((card, cardIndex) => <ChatCard key={cardIndex} card={card} onAdd={card.type === "menu" && !orderLocked && !pending ? addToCart : undefined} />)}{item.sender === "assistant" && <ChatActions actions={item.actions ?? []} onAction={runAction} disabled={pending || orderLocked} />}</div>)}
+        {messages.map((item, index) => <div key={index} className={`sela-chat-bubble sela-chat-${item.sender}`}><span className="sela-chat-sr-only">{item.sender === "user" ? "Kamu" : "Asisten"}:</span><p>{item.text}</p>{item.cards?.map((card, cardIndex) => <ChatCard key={cardIndex} card={card} onAdd={card.type === "menu" && !orderLocked && !pending ? addToCart : undefined} />)}{item.sender === "assistant" && <ChatActions actions={item.actions ?? []} menuItems={item.cards?.flatMap(card => card.type === "menu" ? card.data : []) ?? []} onAction={runAction} disabled={pending || orderLocked} />}</div>)}
         <div id="chat-shortcuts" className="sela-chat-shortcuts" role="group" aria-label="Pilihan informasi"><button type="button" disabled={!ready || pending} onClick={showMainMenu}>Menu utama</button><button type="button" disabled={!ready || pending} onClick={() => void load("menu")}>Menu</button><button type="button" disabled={!ready || pending} onClick={() => void load("restaurant")}>Info restoran</button><button type="button" disabled={!ready || pending} onClick={() => void load("hours")}>Jam buka</button></div>
         {pending && <div className="sela-chat-bubble sela-chat-assistant sela-chat-loading"><span>{ready ? "Sedang mengetik…" : "Menyambungkan chat…"}</span></div>}
       </div>

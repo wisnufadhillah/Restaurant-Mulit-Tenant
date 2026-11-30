@@ -7,7 +7,7 @@ const { createApp } = require('../dist/create-app');
 const { ChatSessionsService } = require('../dist/restaurant/chat-sessions.service');
 
 test('Nest gateway crosses real Python HTTP boundary with redaction, cards and safe fallback', async () => {
-  const oldGateway = process.env.ASSISTANT_GATEWAY_TOKEN, oldContext = process.env.INTERNAL_CONTEXT_SECRET;
+  const oldGateway = process.env.ASSISTANT_GATEWAY_TOKEN, oldContext = process.env.INTERNAL_CONTEXT_SECRET, oldAssistantOrigin = process.env.ASSISTANT_ORIGIN;
   process.env.ASSISTANT_GATEWAY_TOKEN = randomBytes(32).toString('base64url');
   process.env.INTERNAL_CONTEXT_SECRET = randomBytes(32).toString('base64url');
   const root = resolve(__dirname, '../../..');
@@ -26,7 +26,8 @@ test('Nest gateway crosses real Python HTTP boundary with redaction, cards and s
     });
     global.fetch = (url, options) => originalFetch(url === 'http://127.0.0.1:8010/turn' ? `http://127.0.0.1:${port}/turn` : url, options);
     app = await createApp(); await app.listen(0, '127.0.0.1');
-    const session = app.get(ChatSessionsService).create('demo-padang');
+    const session = await app.get(ChatSessionsService).create('demo-padang');
+    delete process.env.ASSISTANT_ORIGIN;
     const send = message => originalFetch(`${app.getHttpServer().address().address === '127.0.0.1' ? 'http://127.0.0.1' : ''}:${app.getHttpServer().address().port}/api/v1/chat/messages`, { method: 'POST', headers: { cookie: `restaurant_chat=${session.token}`, origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' }, body: JSON.stringify({ message }) });
     const response = await send('Menu? synthetic@example.test');
     assert.equal(response.status, 200);
@@ -41,5 +42,6 @@ test('Nest gateway crosses real Python HTTP boundary with redaction, cards and s
     child.kill();
     if (oldGateway === undefined) delete process.env.ASSISTANT_GATEWAY_TOKEN; else process.env.ASSISTANT_GATEWAY_TOKEN = oldGateway;
     if (oldContext === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = oldContext;
+    if (oldAssistantOrigin === undefined) delete process.env.ASSISTANT_ORIGIN; else process.env.ASSISTANT_ORIGIN = oldAssistantOrigin;
   }
 });

@@ -3,7 +3,7 @@ import { ChatSessionsService } from "./chat-sessions.service";
 import { chatCookie } from "./chat-session.controller";
 import { StaffController, StaffRequest, StaffResponse } from "../auth/staff.controller";
 import { StaffService } from "../auth/staff.service";
-import { validatedChatActions, validatedChatCards } from "./chat-cards";
+import { orderActionMatchesRequest, validatedChatActions, validatedChatCards } from "./chat-cards";
 import { MenuService } from "../menu/menu.service";
 
 export function redactChat(message: string) {
@@ -33,7 +33,7 @@ export class ConversationTransport {
   async send(body: unknown) {
     const token = process.env.ASSISTANT_GATEWAY_TOKEN;
     if (!token || token.length < 32) throw new ServiceUnavailableException();
-    const origin = process.env.ASSISTANT_ORIGIN ?? "http://127.0.0.1:8001";
+    const origin = process.env.ASSISTANT_ORIGIN ?? "http://127.0.0.1:8010";
     const url = new URL(origin);
     if (url.origin !== origin || url.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(url.hostname) || url.username || url.password) throw new ServiceUnavailableException();
     const response = await fetch(`${origin}/turn`, { method: "POST", headers: { "content-type": "application/json", "x-assistant-service-token": token }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000), redirect: "error" });
@@ -74,16 +74,23 @@ export class ChatMessageController {
     entry.count++; entry.busy = true; this.turns.set(session.id, entry);
     const safeMessage = redactChat(body.message.trim());
     try {
-      const context = await this.sessions.context(token, session.slug);
-      const result = await this.transport.send({ message: safeMessage, tenantSlug: session.slug, sessionId: context.sessionId, context: context.context, history: await this.sessions.history(token, session.slug) });
+      const context = await this.sessions.context(token, session.slug), history = await this.sessions.history(token, session.slug);
+      const result = await this.transport.send({ message: safeMessage, tenantSlug: session.slug, sessionId: context.sessionId, context: context.context, history });
       await this.sessions.assertActive(session.id, session.slug);
-      await this.sessions.append(token, session.slug, [{ role: "user", content: safeMessage }, { role: "assistant", content: redactChat(result.message) }]);
-      return { status: result.status, message: redactChat(result.message), cards: ["ok", "partial"].includes(result.status) ? validatedChatCards(result.cards) : [], actions: ["ok", "partial", "unavailable", "timeout"].includes(result.status) ? result.actions : [], input: safeMessage, attempted_requests: result.attempted_requests, diagnostics: result.diagnostics };
+      const cards = ["ok", "partial"].includes(result.status) ? validatedChatCards(result.cards ?? []) : [];
+      let message = redactChat(result.message), actions = ["ok", "partial", "unavailable", "timeout"].includes(result.status) ? validatedChatActions(result.actions ?? []) : [];
+      if (actions.some(action => action.type === "order" && !orderActionMatchesRequest(action, safeMessage, history, cards))) {
+        message = "Saya belum bisa mencocokkan menu yang diminta dengan katalog aktif. Silakan pilih menu dari kartu menu.";
+        actions = actions.filter(action => action.type !== "order");
+      }
+      await this.sessions.append(token, session.slug, [{ role: "user", content: safeMessage }, { role: "assistant", content: message }]);
+      return { status: result.status, message, cards, actions, input: safeMessage, attempted_requests: result.attempted_requests, diagnostics: result.diagnostics };
     } catch {
       try {
         const catalogue = await this.menu.publicList(session.slug).catch(() => null);
         const normalized = safeMessage.toLocaleLowerCase("id-ID");
-        const item = catalogue?.data.find(entry => normalized.includes(entry.name.toLocaleLowerCase("id-ID")));
+        const matches = catalogue?.data.filter(entry => normalized.includes(entry.name.toLocaleLowerCase("id-ID"))) ?? [];
+        const item = matches[0];
         if (!item && isReservationRequest(safeMessage)) return { status: "partial", message: "Untuk membuat, melihat atau membatalkan reservasi, gunakan form Reservasi pada website. Isi kontak hanya pada form privat, bukan di chat.", cards: [], actions: [{ id: "reservation-form", type: "navigate", label: "Buka form reservasi", target: "#reservasi" }], input: safeMessage };
         if (!catalogue) throw new ServiceUnavailableException();
         if (item && (!item.isAvailable || /\b(?:tersedia|habis|ketersediaan)\b/i.test(safeMessage))) return { status: "partial", message: `${item.name} saat ini ${item.isAvailable ? "tersedia" : "habis"} menurut menu restoran.`, cards: [{ type: "menu", data: catalogue.data }], actions: [{ id: "menu-section", type: "navigate", label: "Lihat menu lengkap", target: "#menu" }], input: safeMessage };
@@ -91,7 +98,9 @@ export class ChatMessageController {
         const words: Record<string, number> = { satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5 };
         const rawQuantity = match?.[1] ?? "1";
         const quantity = Math.max(1, Math.min(20, words[rawQuantity] ?? Number(rawQuantity)));
-        if (item && Number.isInteger(quantity)) return { status: "partial", message: `${item.name} tersedia dengan harga Rp${item.price.toLocaleString("id-ID")}. Saya siapkan ${quantity} porsi untuk pesanan Anda.`, cards: [{ type: "menu", data: catalogue.data }], actions: [{ id: `order-${item.id}`, type: "order", label: `Tambah ${item.name} ke pesanan`, itemId: item.id, quantity }], input: safeMessage };
+        const orderIntent = /\b(?:pesan|memesan|order|siapkan|tambahkan|tambah)\b/i.test(safeMessage);
+        if (matches.length && !orderIntent) return { status: "partial", message: matches.map(entry => `${entry.name} Rp${entry.price.toLocaleString("id-ID")}`).join(", ") + ".", cards: [{ type: "menu", data: catalogue.data }], actions: [{ id: "menu-section", type: "navigate", label: "Lihat menu lengkap", target: "#menu" }], input: safeMessage };
+        if (matches.length === 1 && orderIntent && Number.isInteger(quantity)) return { status: "partial", message: `${item!.name} Rp${item!.price.toLocaleString("id-ID")}. Usulan ${quantity} porsi siap ditinjau melalui tombol pesanan; belum dibuat.`, cards: [{ type: "menu", data: catalogue.data }], actions: [{ id: `order-${item!.id}`, type: "order", label: `Tambah ${item!.name} ke pesanan`, itemId: item!.id, quantity }], input: safeMessage };
         return { status: "partial", message: "Saya tampilkan menu terbaru agar Anda bisa memilih dan melanjutkan pesanan.", cards: [{ type: "menu", data: catalogue.data }], actions: [{ id: "menu-section", type: "navigate", label: "Lihat menu lengkap", target: "#menu" }], input: safeMessage };
       } catch {
         return { status: "unavailable", message: "Asisten belum tersedia. Silakan gunakan halaman restoran atau coba lagi nanti.", cards: [], actions: [{ id: "reservation-form", type: "navigate", label: "Buka form reservasi", target: "#reservasi" }], input: safeMessage };

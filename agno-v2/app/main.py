@@ -32,15 +32,15 @@ def build_actions(message: str, cards: list[dict], status: str, proposals: list[
     for proposal in proposals or []:
         item = proposal.get("item") if isinstance(proposal, dict) else None
         if proposal.get("status") == "proposal" and isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("name"), str) and isinstance(item.get("quantity"), int):
-            add({"id": f"order-{item['id']}", "type": "order", "label": f"Tambah {item['name']} ke pesanan", "itemId": item["id"], "quantity": item["quantity"]})
-    if any(card.get("type") == "menu" for card in cards) or any(word in text for word in ("menu", "harga", "makanan", "minuman")):
+            add({"id": item['id'], "type": "order", "label": f"Tambah {item['name']} ke pesanan", "itemId": item["id"], "quantity": item["quantity"]})
+    order_request = re.search(r"\b(?:pesan|pesen|memesan|pesankan|order|siapkan|susun|tambahkan|tambah|ambil|ambilkan)\b", text)
+    reservation_request = re.search(r"\b(?:reservasi|booking|meja)\b", text)
+    if any(card.get("type") == "menu" for card in cards) or any(word in text for word in ("menu", "harga", "makanan", "minuman")) or (order_request and not reservation_request):
         add({"id": "menu-section", "type": "navigate", "label": "Lihat menu lengkap", "target": "#menu"})
     if any(word in text for word in ("jam buka", "buka jam", "operasional", "kapan buka")):
         add({"id": "opening-hours", "type": "prompt", "label": "Tanya jam buka", "message": "Jam buka hari ini kapan?"})
     if any(card.get("type") == "knowledge" for card in cards):
         add({"id": "restaurant-policy", "type": "prompt", "label": "Tanya kebijakan lain", "message": "Apa kebijakan restoran lain yang perlu saya tahu?"})
-    if status != "ok" and not actions:
-        add({"id": "reservation-form", "type": "navigate", "label": "Buka form reservasi", "target": "#reservasi"})
     return actions
 
 

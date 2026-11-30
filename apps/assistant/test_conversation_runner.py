@@ -28,6 +28,21 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result['attempted_requests'], 0)
             self.assertEqual(result['cards'], [])
 
+    async def test_restaurant_name_reads_tenant_profile_without_model(self):
+        def forbidden(request):
+            self.fail('Restaurant name must come from the bound profile, not model inference')
+        profile = {'data': {'slug': 'demo-padang', 'name': 'Demo', 'outlets': []}, 'retrieved_at': '2026-10-29T00:00:00Z', 'source': 'restaurant_api'}
+        def api(request):
+            self.assertEqual(request.url.path, '/api/v1/internal/tenants/demo-padang/restaurant')
+            self.assertEqual(request.headers['x-session-id'], HEADERS['x-session-id'])
+            return httpx.Response(200, json=profile)
+        result = await run_conversation('Apa nama restoran ini?', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['message'], 'Demo.')
+        self.assertEqual(result['attempted_requests'], 0)
+        self.assertEqual(result['cards'], [])
+
     async def test_dated_booking_uses_tenant_bound_availability(self):
         calls = []
         def model(request):
@@ -149,6 +164,149 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['attempted_requests'], 2)
         self.assertEqual(result['cards'][0]['data'][0]['price'], 35000)
         self.assertNotIn('synthetic-service', json.dumps(calls))
+
+    async def test_repeated_menu_tool_calls_return_one_menu_card(self):
+        calls = []
+        def model(request):
+            calls.append(True)
+            if len(calls) <= 2:
+                message = {'role': 'assistant', 'content': None, 'tool_calls': [{'id': f'menu-{len(calls)}', 'type': 'function', 'function': {'name': 'search_menu', 'arguments': '{}'}}]}
+            else:
+                message = {'role': 'assistant', 'content': 'Rendang Rp35.000.'}
+            return httpx.Response(200, json={'id': 'synthetic', 'object': 'chat.completion', 'created': 1, 'model': MODEL, 'choices': [{'index': 0, 'message': message, 'finish_reason': 'tool_calls' if len(calls) <= 2 else 'stop'}]})
+        api = httpx.MockTransport(lambda request: httpx.Response(200, json={'data': [{'id': 'synthetic', 'name': 'Rendang', 'description': 'Demo', 'price': 35000, 'isAvailable': True}], 'source': 'restaurant_api'}))
+        result = await run_conversation('Harga rendang?', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(model), api_transport=api)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual([card['type'] for card in result['cards']], ['menu'])
+        self.assertEqual(result['attempted_requests'], 3)
+
+    async def test_explicit_order_builds_proposal_from_exact_live_menu_name(self):
+        def forbidden(request):
+            self.fail('An explicit item and quantity should not depend on model tool selection')
+        item = {'id': 'synthetic', 'name': 'Rendang sapi', 'description': 'Demo', 'price': 35000, 'isAvailable': True}
+        calls = []
+        def api(request):
+            calls.append(request.url.path)
+            return httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'})
+        result = await run_conversation('Saya mau pesan 2 porsi Rendang sapi untuk dibungkus', SETTINGS,
+            'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['status'], 'ok')
+        self.assertIn('Usulan 2 porsi Rendang sapi, total Rp70.000', result['message'])
+        self.assertEqual(result['proposals'][0]['item']['quantity'], 2)
+        self.assertEqual(result['proposals'][0]['item']['subtotal'], 70000)
+        self.assertEqual(result['attempted_requests'], 0)
+        self.assertEqual(calls, ['/api/v1/internal/tenants/demo-padang/menu'])
+
+    async def test_colloquial_order_and_quantity_after_menu_builds_draft_proposal(self):
+        def forbidden(request):
+            self.fail('A known menu item with an explicit quantity should not depend on model inference')
+        item = {'id': 'dendeng', 'name': 'Dendeng balado', 'description': 'Demo', 'price': 38000, 'isAvailable': True}
+        api = httpx.MockTransport(lambda request: httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'}))
+        result = await run_conversation('saya ingin pesen dendeng balado 2', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=api)
+        self.assertEqual(result['status'], 'ok')
+        self.assertIn('Usulan 2 porsi Dendeng balado, total Rp76.000', result['message'])
+        self.assertEqual(result['proposals'][0]['item']['quantity'], 2)
+        self.assertEqual(result['proposals'][0]['item']['subtotal'], 76000)
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_multi_item_order_accepts_mixed_quantity_positions_and_rejects_extra_quantity(self):
+        items = [
+            {'id': 'rendang', 'name': 'Rendang sapi', 'description': '', 'price': 35000, 'isAvailable': True},
+            {'id': 'dendeng', 'name': 'Dendeng balado', 'description': '', 'price': 38000, 'isAvailable': True},
+        ]
+        api = httpx.MockTransport(lambda request: httpx.Response(200, json={'data': items, 'source': 'restaurant_api'}))
+        def forbidden(request):
+            self.fail('Clear quantities in mixed positions should not need model inference')
+        result = await run_conversation('Saya ingin pesan 2 porsi Rendang sapi dan Dendeng balado 1', SETTINGS,
+            'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=api)
+        self.assertIn('total Rp108.000', result['message'])
+        self.assertEqual([proposal['item']['quantity'] for proposal in result['proposals']], [2, 1])
+        self.assertEqual(result['attempted_requests'], 0)
+
+        def clarify(request):
+            return httpx.Response(200, json={'id': 'synthetic', 'object': 'chat.completion', 'created': 1, 'model': MODEL,
+                'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'Apakah maksudnya 2 porsi Dendeng balado untuk 4 orang?'}, 'finish_reason': 'stop'}]})
+        ambiguous = await run_conversation('Saya ingin pesen Dendeng balado 2 untuk 4 orang', SETTINGS,
+            'demo-padang', HEADERS, model_transport=httpx.MockTransport(clarify), api_transport=api)
+        self.assertEqual(ambiguous['proposals'], [])
+        self.assertGreater(ambiguous['attempted_requests'], 0)
+
+    async def test_multi_item_order_builds_each_exact_proposal_and_total_without_model(self):
+        def forbidden(request):
+            self.fail('Exact multi-item names and quantities should use the current menu')
+        items = [
+            {'id': 'rendang', 'name': 'Rendang sapi', 'description': '', 'price': 35000, 'isAvailable': True},
+            {'id': 'dendeng', 'name': 'Dendeng balado', 'description': '', 'price': 38000, 'isAvailable': True},
+        ]
+        calls = []
+        def api(request):
+            calls.append(request.url.path)
+            return httpx.Response(200, json={'data': items, 'source': 'restaurant_api'})
+        result = await run_conversation('Siapkan 2 porsi Rendang sapi dan 1 porsi Dendeng balado', SETTINGS,
+            'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['status'], 'ok')
+        self.assertIn('total Rp108.000', result['message'])
+        self.assertIn('Belum dibuat', result['message'])
+        self.assertEqual([(item['item']['name'], item['item']['quantity'], item['item']['subtotal']) for item in result['proposals']], [
+            ('Rendang sapi', 2, 70000), ('Dendeng balado', 1, 38000),
+        ])
+        self.assertEqual(result['attempted_requests'], 0)
+        self.assertEqual(calls, ['/api/v1/internal/tenants/demo-padang/menu'])
+
+    async def test_context_followup_answers_subtotal_and_ignores_unrelated_quantity(self):
+        items = [{'id': 'rendang', 'name': 'Rendang sapi', 'description': '', 'price': 35000, 'isAvailable': True}]
+        calls = []
+        def api(request):
+            calls.append(request.url.path)
+            return httpx.Response(200, json={'data': items, 'source': 'restaurant_api'})
+        def forbidden(request):
+            self.fail('A unique explicit menu context should resolve without model inference')
+        history = [{'role': 'user', 'content': 'Saya tertarik Rendang sapi.'}, {'role': 'assistant', 'content': 'Rendang sapi harganya Rp35.000.'}]
+        result = await run_conversation('Kalau saya ambil dua porsi, berapa totalnya?', SETTINGS, 'demo-padang', HEADERS,
+            history=history, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertIn('total Rp70.000', result['message'])
+        self.assertEqual(result['proposals'][0]['item']['subtotal'], 70000)
+        self.assertEqual(result['attempted_requests'], 0)
+        self.assertEqual(calls, ['/api/v1/internal/tenants/demo-padang/menu'] * 2)
+
+    async def test_unknown_near_match_does_not_reuse_unrelated_order_context(self):
+        item = {'id': 'gulai', 'name': 'Gulai ayam', 'description': '', 'price': 32000, 'isAvailable': True}
+        def api(request):
+            return httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'})
+        def model(request):
+            return httpx.Response(200, json={'id': 'synthetic', 'object': 'chat.completion', 'created': 1, 'model': MODEL,
+                'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'Saya belum menemukan Ayam Pop pada menu aktif.'}, 'finish_reason': 'stop'}]})
+        result = await run_conversation('Saya mau pesan 1 porsi Ayam Pop', SETTINGS, 'demo-padang', HEADERS,
+            history=[{'role': 'assistant', 'content': 'Rendang sapi harganya Rp35.000.'}],
+            model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['proposals'], [])
+        self.assertEqual(result['attempted_requests'], 1)
+
+    async def test_multi_item_limits_and_unavailable_items_never_leave_partial_proposals(self):
+        def forbidden(request):
+            self.fail('Known multi-item bounds should be handled before inference')
+        four_items = [
+            {'id': 'nasi', 'name': 'Nasi Goreng', 'description': '', 'price': 10000, 'isAvailable': True},
+            {'id': 'sate', 'name': 'Sate Ayam', 'description': '', 'price': 10000, 'isAvailable': True},
+            {'id': 'roti', 'name': 'Roti Bakar', 'description': '', 'price': 10000, 'isAvailable': True},
+            {'id': 'jeruk', 'name': 'Es Jeruk', 'description': '', 'price': 10000, 'isAvailable': True},
+        ]
+        four_item_api = httpx.MockTransport(lambda request: httpx.Response(200, json={'data': four_items, 'source': 'restaurant_api'}))
+        too_many = await run_conversation('Siapkan 1 Nasi Goreng, 1 Sate Ayam, 1 Roti Bakar, dan 1 Es Jeruk', SETTINGS,
+            'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=four_item_api)
+        self.assertIn('maksimal tiga jenis menu', too_many['message'])
+        self.assertEqual(too_many['proposals'], [])
+        mixed_items = [
+            {'id': 'rendang', 'name': 'Rendang sapi', 'description': '', 'price': 35000, 'isAvailable': True},
+            {'id': 'tunjang', 'name': 'Gulai tunjang', 'description': '', 'price': 42000, 'isAvailable': False},
+        ]
+        mixed_api = httpx.MockTransport(lambda request: httpx.Response(200, json={'data': mixed_items, 'source': 'restaurant_api'}))
+        unavailable = await run_conversation('Siapkan 1 porsi Rendang sapi dan 1 porsi Gulai tunjang', SETTINGS,
+            'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=mixed_api)
+        self.assertIn('sedang habis', unavailable['message'])
+        self.assertEqual(unavailable['proposals'], [])
 
     async def test_mixed_menu_and_unknown_policy_answers_supported_part_naturally(self):
         calls = []

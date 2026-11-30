@@ -8,6 +8,7 @@
   "scripts": {
     "dev:web": "node scripts/wait-for-api.cjs && pnpm --filter @restaurant/web dev",
     "dev:api": "pnpm --filter @restaurant/api dev",
+    "qa:chatbot": "node scripts/audit-chatbot.mjs",
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
     "test": "pnpm -r --if-present test"

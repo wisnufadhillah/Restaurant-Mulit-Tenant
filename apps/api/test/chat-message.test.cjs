@@ -46,6 +46,30 @@ test('assistant outage keeps a reservation request on the reservation path', asy
   } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
 });
 
+test('assistant outage answers menu prices without creating an order proposal', async () => {
+  const old = process.env.INTERNAL_CONTEXT_SECRET;
+  process.env.INTERNAL_CONTEXT_SECRET = randomBytes(32).toString('base64url');
+  try {
+    const sessions = new ChatSessionsService(), session = await sessions.create('demo-padang');
+    const request = { headers: { origin: 'http://127.0.0.1:3000', cookie: 'restaurant_chat=' + session.token }, socket: {} }, response = { setHeader() {} };
+    const menu = { publicList: async () => ({ data: [
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Rendang sapi', description: '', price: 35000, isAvailable: true },
+      { id: '22222222-2222-4222-8222-222222222222', name: 'Dendeng balado', description: '', price: 38000, isAvailable: true },
+    ] }) };
+    const controller = new ChatMessageController(sessions, { async send() { throw new Error('Synthetic assistant outage'); } }, menu);
+    const both = await controller.send({ message: 'Berapa harga Rendang sapi dan Dendeng balado?' }, request, response);
+    assert.match(both.message, /Rendang sapi Rp35\.000/);
+    assert.match(both.message, /Dendeng balado Rp38\.000/);
+    assert.equal(both.actions.some(action => action.type === 'order'), false);
+    const one = await controller.send({ message: 'Berapa harga Rendang sapi?' }, request, response);
+    assert.match(one.message, /Rp35\.000/);
+    assert.equal(one.actions.some(action => action.type === 'order'), false);
+    const order = await controller.send({ message: 'Saya mau pesan 2 porsi Rendang sapi' }, request, response);
+    assert.equal(order.actions.find(action => action.type === 'order')?.quantity, 2);
+    assert.match(order.message, /belum dibuat/i);
+  } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
+});
+
 test('redactChat masks phone variants, emails and long tokens while preserving valid calendar dates', () => {
   const sample = [
     'Hubungi +62 812-3456-7890 atau (021) 555-1234',

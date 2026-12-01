@@ -80,3 +80,18 @@ export function validatedChatActions(value: unknown) {
     throw new ServiceUnavailableException();
   });
 }
+
+export function orderActionMatchesRequest(action: { itemId: string }, message: string, history: { content: string }[], cards: ReturnType<typeof validatedChatCards>) {
+  const menuCard = cards.find(card => card.type === "menu");
+  if (!menuCard || menuCard.type !== "menu") return false;
+  const menu = menuCard.data as { id: string; name: string; isAvailable: boolean }[], item = menu.find(entry => entry.id === action.itemId);
+  if (!item?.isAvailable) return false;
+  const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("id-ID");
+  const current = normalize(message);
+  const exact = menu.filter(entry => current.includes(normalize(entry.name)));
+  if (exact.length) return exact.some(entry => entry.id === item.id);
+  const tokens = new Set(current.match(/[\p{L}\p{N}]+/gu) ?? []);
+  if (menu.some(entry => entry.name.split(/\s+/).some(token => token.length > 3 && tokens.has(normalize(token))))) return false;
+  const mentioned = menu.filter(entry => history.some(turn => normalize(turn.content).includes(normalize(entry.name))));
+  return mentioned.length === 1 && mentioned[0].id === item.id;
+}

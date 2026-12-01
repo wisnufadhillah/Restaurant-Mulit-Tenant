@@ -7,7 +7,7 @@ import unittest
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from app.main import app
+from app.main import app, build_actions
 from app.schemas import GatewayRequest
 from app.main import run_gateway
 from agent_factory import ModelSettings
@@ -34,6 +34,15 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     def request(self, message='Harga rendang?'):
         return GatewayRequest(message=message, tenantSlug='demo-padang', sessionId='synthetic-session', context='synthetic-context')
+
+    async def test_unavailable_actions_follow_customer_intent(self):
+        self.assertEqual(build_actions('saya ingin pesen dendeng balado 2', [], 'unavailable'), [
+            {'id': 'menu-section', 'type': 'navigate', 'label': 'Lihat menu lengkap', 'target': '#menu'},
+        ])
+        self.assertEqual(build_actions('Ada meja untuk 2 orang?', [], 'unavailable'), [
+            {'id': 'reservation-form', 'type': 'navigate', 'label': 'Buka form reservasi', 'target': '#reservasi'},
+        ])
+        self.assertEqual(build_actions('Apakah restoran menyediakan parkir?', [], 'unavailable'), [])
 
     async def test_answer_without_tool_evidence_abstains(self):
         result = await run_gateway(self.request(), model_settings=SETTINGS,
@@ -77,6 +86,23 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('99.000', result['message'])
         self.assertEqual(result['attempted_requests'], 2)
         self.assertEqual(result['actions'][0]['target'], '#menu')
+
+    async def test_explicit_order_returns_customer_confirmation_action(self):
+        from app.main import run_gateway
+        def forbidden(_):
+            self.fail('Explicit item and quantity should not depend on model tool selection')
+        item_id = '11111111-1111-4111-8111-111111111111'
+        def api(request):
+            self.assertEqual(request.url.path, '/api/v1/internal/tenants/demo-padang/menu')
+            return httpx.Response(200, json={'data': [{'id': item_id, 'name': 'Rendang sapi', 'description': 'Demo', 'price': 35000, 'isAvailable': True}], 'source': 'restaurant_api'})
+        result = await run_gateway(self.request('Saya mau pesan 2 porsi Rendang sapi'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['actions'], [
+            {'id': item_id, 'type': 'order', 'label': 'Tambah Rendang sapi ke pesanan', 'itemId': item_id, 'quantity': 2},
+            {'id': 'menu-section', 'type': 'navigate', 'label': 'Lihat menu lengkap', 'target': '#menu'},
+        ])
+        self.assertEqual(result['attempted_requests'], 0)
 
     async def test_empty_knowledge_abstains_without_inference(self):
         def forbidden(_):

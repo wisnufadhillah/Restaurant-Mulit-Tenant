@@ -104,6 +104,31 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['cards'], [{'type': 'availability', 'data': {'startAt': '2026-11-11T12:00:00Z', 'endAt': '2026-11-11T13:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True, 'reason': None}}])
         self.assertEqual(result['attempted_requests'], 2)
 
+    async def test_unavailable_or_multiple_availability_checks_do_not_offer_mismatched_reservation_action(self):
+        model_calls = 0
+        availability_calls = []
+        checks = [
+            {'date': '2026-12-04', 'time': '07:00', 'party_size': 4},
+            {'date': '2026-12-05', 'time': '00:00', 'party_size': 4},
+        ]
+        def model(request):
+            nonlocal model_calls
+            model_calls += 1
+            if model_calls <= len(checks):
+                check = checks[model_calls - 1]
+                message = {'role': 'assistant', 'content': None, 'tool_calls': [{'id': f'availability-{model_calls}', 'type': 'function', 'function': {'name': 'check_availability', 'arguments': json.dumps(check)}}]}
+            else:
+                message = {'role': 'assistant', 'content': 'Jumat pukul 07.00 di luar jam buka.'}
+            return httpx.Response(200, json={'id': 'synthetic', 'object': 'chat.completion', 'created': 1, 'model': MODEL, 'choices': [{'index': 0, 'message': message, 'finish_reason': 'tool_calls' if model_calls <= len(checks) else 'stop'}]})
+        def api(request):
+            availability_calls.append(dict(request.url.params))
+            reason = 'outside_hours' if request.url.params['date'] == '2026-12-04' else 'hours_unconfigured'
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-04T00:00:00Z', 'endAt': '2026-12-04T01:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': False, 'reason': reason}, 'retrieved_at': '2026-12-03T00:00:00Z', 'source': 'restaurant_api'})
+        result = await run_conversation('Besok, 4 Desember 2026 pukul 07.00 WIB, meja untuk 4 orang', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        self.assertEqual(len(availability_calls), 2)
+        self.assertEqual(result['actions'], [])
+
     async def test_greeting_with_question_reaches_model_and_formats_plain_text(self):
         calls = []
         def model(request):

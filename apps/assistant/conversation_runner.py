@@ -33,6 +33,7 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
     knowledge_reads = []
     created_reservation = None
     reservation_action = None
+    availability_checks = 0
 
     def audit(tool, phase, *, arguments=None, result=None, category=None):
         if audit_events is not None:
@@ -128,7 +129,7 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                         audit('search_knowledge', 'failed', category='tool_error')
                         raise
                 async def check_availability(date: str, time: str, party_size: int) -> dict:
-                    nonlocal reservation_action
+                    nonlocal reservation_action, availability_checks
                     """Check live table availability without holding or booking a table."""
                     if not isinstance(date, str) or not __import__('re').fullmatch(r'\d{4}-\d{2}-\d{2}', date):
                         raise ValueError('Invalid date')
@@ -136,11 +137,15 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                         raise ValueError('Invalid time')
                     if type(party_size) is not int or not 1 <= party_size <= 12:
                         raise ValueError('Invalid party size')
+                    availability_checks += 1
+                    if availability_checks > 1:
+                        reservation_action = None
                     args = {'date': date, 'time': time, 'party_size': party_size}
                     audit('check_availability', 'started', arguments=args)
                     try:
                         result = await read('availability', {'date': date, 'time': time, 'partySize': str(party_size)})
-                        reservation_action = {'id': 'reservation-details', 'type': 'reservation', 'label': 'Lanjutkan reservasi', 'target': '#reservasi', 'date': date, 'time': time, 'partySize': party_size}
+                        if availability_checks == 1 and result['data']['available']:
+                            reservation_action = {'id': 'reservation-details', 'type': 'reservation', 'label': 'Lanjutkan reservasi', 'target': '#reservasi', 'date': date, 'time': time, 'partySize': party_size}
                         audit('check_availability', 'finished', result={'available': result['data']['available'], 'held': False})
                         return result
                     except Exception:

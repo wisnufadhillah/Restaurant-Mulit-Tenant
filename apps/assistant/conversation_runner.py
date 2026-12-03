@@ -3,6 +3,7 @@ import httpx
 import os
 import json
 import re
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from agno.agent import Agent
 from agno.models.openrouter import OpenRouter
@@ -15,6 +16,103 @@ from urllib.parse import urlencode
 from conversation_style import greeting_reply
 from grounded_reply import grounded_reply, source_reply
 from opening_hours_reply import hours_question, today_hours_reply, asks_reservation
+
+WIB = timezone(timedelta(hours=7))
+WEEKDAYS = ('senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu')
+NUMBER_WORDS = {'satu': 1, 'dua': 2, 'tiga': 3, 'empat': 4, 'lima': 5, 'enam': 6, 'tujuh': 7, 'delapan': 8, 'sembilan': 9, 'sepuluh': 10, 'sebelas': 11, 'dua belas': 12}
+MONTHS_ID = ('Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember')
+
+
+def local_now():
+    return datetime.now(WIB)
+
+
+def parse_complete_reservation(message, now=None):
+    if not asks_reservation(message):
+        return None
+    now = now or local_now()
+    text = message.casefold().replace('jum\'at', 'jumat').replace('jum’at', 'jumat')
+    time_match = re.search(r'\b(?:jam|pukul)\s*(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam|wib)?\b', text)
+    party_match = re.search(r'\b(\d{1,2}|dua belas|sebelas|sepuluh|sembilan|delapan|tujuh|enam|lima|empat|tiga|dua|satu)\s*(?:orang|tamu|pax)\b', text)
+    if not time_match or not party_match:
+        return None
+    hour, minute, period = int(time_match.group(1)), int(time_match.group(2) or 0), time_match.group(3)
+    if minute > 59 or hour > 23:
+        return None
+    if period and period != 'wib':
+        if hour > 12:
+            if period not in ('siang', 'sore'):
+                return None
+        elif period == 'pagi':
+            hour = 0 if hour == 12 else hour
+        elif period == 'siang':
+            hour = 12 if hour == 12 else hour + 12 if 1 <= hour <= 10 else hour
+        elif period == 'sore':
+            hour = hour + 12 if 1 <= hour <= 11 else hour
+        else:
+            hour = 0 if hour == 12 else hour + 12
+    elif not period and 0 < hour < 13:
+        return None
+    if hour > 23:
+        return None
+    time_value = f'{hour:02d}:{minute:02d}'
+
+    iso_date = re.search(r'\b(20\d{2})-(\d{2})-(\d{2})\b', text)
+    numeric_date = re.search(r'\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b', text)
+    if iso_date:
+        try:
+            requested_date = date.fromisoformat(iso_date.group(0))
+        except ValueError:
+            return None
+    elif numeric_date:
+        try:
+            requested_date = date(int(numeric_date.group(3)), int(numeric_date.group(2)), int(numeric_date.group(1)))
+        except ValueError:
+            return None
+    elif re.search(r'\bhari ini\b', text):
+        requested_date = now.date()
+    elif re.search(r'\bbesok\b', text):
+        requested_date = now.date() + timedelta(days=1)
+    elif re.search(r'\blusa\b', text):
+        requested_date = now.date() + timedelta(days=2)
+    else:
+        weekday_match = re.search(r'\b(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b', text)
+        if not weekday_match:
+            return None
+        weekday = WEEKDAYS.index(weekday_match.group(1))
+        days_ahead = (weekday - now.weekday()) % 7
+        next_week = re.match(r'\s*(?:minggu\s+)?depan\b', text[weekday_match.end():]) is not None
+        if next_week:
+            days_ahead += 7
+        elif days_ahead == 0 and (hour, minute) <= (now.hour, now.minute):
+            days_ahead = 7
+        requested_date = now.date() + timedelta(days=days_ahead)
+
+    raw_party_size = party_match.group(1)
+    party_size = NUMBER_WORDS.get(raw_party_size, int(raw_party_size) if raw_party_size.isdigit() else 0)
+    if not 1 <= party_size <= 12:
+        return None
+    return {'date': requested_date.isoformat(), 'time': time_value, 'party_size': party_size}
+
+
+def reservation_availability_reply(request, data):
+    requested_date = date.fromisoformat(request['date'])
+    date_label = f'{WEEKDAYS[requested_date.weekday()].capitalize()}, {requested_date.day} {MONTHS_ID[requested_date.month - 1]} {requested_date.year}'
+    time_label = request['time'].replace(':', '.')
+    if data['available']:
+        return f'{date_label} pukul {time_label} WIB tersedia untuk {request["party_size"]} orang. Slot belum ditahan; pilih Lanjutkan reservasi untuk mengisi nama dan nomor telepon.'
+    reason = data.get('reason')
+    if reason == 'outside_hours':
+        detail = 'Waktu tersebut berada di luar jam operasional.'
+    elif reason == 'hours_unconfigured':
+        detail = 'Jam operasional untuk tanggal tersebut belum dikonfigurasi.'
+    elif reason == 'closed':
+        detail = 'Restoran tutup pada tanggal tersebut.'
+    elif reason == 'no_table':
+        detail = f'Meja untuk {request["party_size"]} orang tidak tersedia pada waktu tersebut.'
+    else:
+        detail = 'Slot tersebut tidak tersedia.'
+    return f'{date_label} pukul {time_label} WIB: {detail} Sebutkan jam lain agar saya periksa.'
 
 
 async def run_conversation(message, settings, tenant_slug, internal_headers, *, history=None, reservation_context=None, audit_events=None, model_transport=None, api_transport=None, api_origin=None):
@@ -78,7 +176,7 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                             data = validated_knowledge(data)
                             knowledge_reads.append(data['data'])
                         elif resource == 'availability':
-                            data = AvailabilityResponse.model_validate_json(bytes(body)).model_dump(mode='json')
+                            data = AvailabilityResponse.model_validate_json(bytes(body)).model_dump(mode='json', exclude_none=True)
                             if data['data']['held'] is not False:
                                 raise ValueError('Availability must never hold a slot')
                         else:
@@ -265,6 +363,10 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     profile = await read('restaurant')
                     cards.clear()
                     return today_hours_reply(profile, wants_reservation=asks_reservation(prompt))
+                reservation_request = None if reservation_context else parse_complete_reservation(prompt)
+                if reservation_request:
+                    result = await check_availability(reservation_request['date'], reservation_request['time'], reservation_request['party_size'])
+                    return reservation_availability_reply(reservation_request, result['data'])
                 tool_registry = {
                     'get_restaurant_info': get_restaurant_info,
                     'search_menu': search_menu,
@@ -286,10 +388,10 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     'Jika kartu menu sudah menyertai jawaban, beri ringkasan singkat tanpa mengulang seluruh deskripsi. Jangan menyebut semua menu tersedia jika ada yang habis. Jangan menambahkan disclaimer harga berubah atau arahan menghubungi restoran kecuali relevan dengan kegagalan data.',
                     'Untuk rekomendasi, tawarkan pilihan dari menu aktual dan tanyakan preferensi pedas/lauk/anggaran bila perlu. Jangan mengklaim terlaris, favorit, enak menurut pelanggan atau sertifikasi tanpa bukti. Jangan mengarahkan ke media sosial atau aplikasi lain yang tidak diberikan API.',
                     'Jika customer menyatakan ingin memesan item menu dengan jumlah, gunakan prepare_order setelah membaca menu. Jika nama atau jumlah belum jelas, tanyakan satu klarifikasi. Setelah proposal tersedia, jelaskan bahwa customer harus menekan action aplikasi untuk melanjutkan.',
-                    'Kumpulkan tanggal, jam, dan jumlah tamu melalui percakapan. Nama dan telepon hanya di UI privat; jangan meminta atau menampilkan kontak di chat. Setelah UI menampilkan ringkasan dan customer menekan konfirmasi, create_reservation tersedia. Panggil tool itu dengan tanggal, jam, dan jumlah tamu yang sama persis. Jangan mengaku booking berhasil tanpa hasil tool created=true.',
+                    f'Tanggal lokal saat ini {local_now().date().isoformat()} WIB. Tafsirkan hari relatif terhadap tanggal itu; tanyakan bila maksud customer masih ambigu. Kumpulkan tanggal, jam, dan jumlah tamu melalui percakapan; jika ada detail yang belum diberikan, tanyakan detail tersebut dan jangan menebak. Nama dan telepon hanya di UI privat; jangan meminta atau menampilkan kontak di chat. Setelah UI menampilkan ringkasan dan customer menekan konfirmasi, create_reservation tersedia. Panggil tool itu dengan tanggal, jam, dan jumlah tamu yang sama persis. Jangan mengaku booking berhasil tanpa hasil tool created=true.',
                     'Jangan mengarang harga, jam buka, sertifikasi, slot atau sukses booking. check_availability hanya membaca hasil API dan tidak menahan meja. prepare_order hanya membuat proposal dari menu aktual; tidak membuat order atau pembayaran. Tidak ada SQL atau shell. Reservasi hanya dapat dibuat melalui create_reservation setelah konfirmasi UI.',
                     'Jangan tampilkan nama restoran sebagai judul, label seperti Jam buka: atau Reservasi tempat:, tanda titik koma panjang, maupun frasa teknis seperti data sistem dan tool/API. Untuk pertanyaan campuran gunakan dua kalimat atau paragraf singkat. Jika jadwal kosong cukup katakan Jadwal buka belum tercantum, tanpa menebak atau menyuruh menghubungi nomor yang tidak tersedia.',
-                    'Pertanyaan jam buka, alamat, kontak, lokasi/cabang dan aturan reservasi wajib memakai get_restaurant_info. Pertanyaan dengan tanggal, jam, dan jumlah tamu yang jelas boleh memakai check_availability dengan format date YYYY-MM-DD, time HH:MM, party_size 1-12. Availability adalah snapshot dan held selalu false; jangan menyebut slot dijamin atau booking sukses.',
+                    'Pertanyaan jam buka, alamat, kontak, lokasi/cabang dan aturan reservasi wajib memakai get_restaurant_info. Pesan reservasi yang sudah memiliki tanggal, jam, dan jumlah tamu wajib memakai check_availability dengan format date YYYY-MM-DD, time HH:MM, party_size 1-12 sebelum menjawab. Availability adalah snapshot dan held selalu false; jangan menyebut slot dijamin atau booking sukses.',
                     'Jika ditanya buka jam berapa tanpa hari/tanggal, jawab jadwal HARI INI dari outlets[].todayHours yang dihitung server menurut WIB, bukan tanggal dari pengguna atau ingatan model. todayHours sudah mendahulukan jadwal khusus dibanding mingguan. configured=true dengan jam berarti Hari ini restoran buka pukul HH.MM–HH.MM WIB. configured=true dan kedua jam null berarti Hari ini restoran tutup. configured=false atau field tidak ada berarti Jam buka hari ini belum tersedia. Jangan mengganti jadwal kosong dengan contoh jam atau asumsi. Tanggal besok atau tanggal lain belum di-resolve: berikan jadwal reguler hanya dengan batasan pengecualian tanggal belum diperiksa. hari yang tidak tercatat belum tentu tutup. Jam buka tidak membuktikan sedang buka sekarang atau meja tersedia.',
                     'Outlets hanya lokasi aktif yang tercatat pada sistem ini, bukan bukti jumlah seluruh cabang. Sebut jumlah lokasi yang tercatat beserta alamat; jangan menyimpulkan tidak ada cabang lain. Daftar kosong berarti informasi lokasi belum tersedia.',
                     'Untuk pertanyaan beragam, jawab bagian yang didukung tool, lalu sebut bagian yang belum diketahui secara spesifik. Jangan mengarang fasilitas, parkir, halal, promo, pengantaran atau kebijakan FAQ yang tidak diberikan sumber. Jangan menganggap field yang tidak ada berarti tidak tersedia. Pertanyaan di luar restoran ditolak singkat tanpa ceramah. Jika maksud ambigu, ajukan satu pertanyaan klarifikasi. Jangan menawarkan tautan atau halaman yang tidak diketahui keberadaannya; jika tool gagal, jelaskan data belum dapat diambil dan arahkan ke halaman restoran.'

@@ -1,24 +1,40 @@
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 import httpx
 from agent_factory import ModelSettings
-from conversation_runner import run_conversation
+from conversation_runner import parse_complete_reservation, run_conversation
 
 MODEL = 'example/demo:free'
 SETTINGS = ModelSettings(MODEL, (MODEL,), 'synthetic-test-value')
 HEADERS = {'x-internal-service-token': 'synthetic-service', 'x-internal-context': 'synthetic-context', 'x-session-id': 'synthetic-session'}
 
 class ConversationTest(unittest.IsolatedAsyncioTestCase):
+    def test_relative_weekday_rolls_forward_when_requested_time_has_passed(self):
+        after_requested_time = datetime(2026, 12, 4, 14, 0, tzinfo=timezone(timedelta(hours=7)))
+        self.assertEqual(parse_complete_reservation('mau reservasi Jumat jam 13.30 siang buat 4 orang', after_requested_time),
+            {'date': '2026-12-11', 'time': '13:30', 'party_size': 4})
+        self.assertEqual(parse_complete_reservation('reservasi tanggal 2026-12-04 pukul 07:00 WIB untuk empat orang', after_requested_time),
+            {'date': '2026-12-04', 'time': '07:00', 'party_size': 4})
+        self.assertIsNone(parse_complete_reservation('mau reservasi Jumat jam 12 buat 4 orang', after_requested_time))
+        monday = datetime(2026, 12, 7, 9, 0, tzinfo=timezone(timedelta(hours=7)))
+        self.assertEqual(parse_complete_reservation('reservasi Jumat depan jam 13:30 WIB buat 4 orang', monday),
+            {'date': '2026-12-18', 'time': '13:30', 'party_size': 4})
+
     async def test_incomplete_reservation_request_gets_contextual_followup_without_tools(self):
         requests = []
         def model(request):
             requests.append(json.loads(request.content))
             return httpx.Response(200, json={'id': 'synthetic', 'object': 'chat.completion', 'created': 1, 'model': MODEL, 'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'Tanggal dan jumlah tamu berapa? Nama serta nomor telepon bisa diisi di form privat.'}, 'finish_reason': 'stop'}]})
-        result = await run_conversation('Saya ingin reservasi', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(model))
+        with patch('conversation_runner.local_now', return_value=datetime(2026, 12, 4, 9, 0, tzinfo=timezone(timedelta(hours=7)))):
+            result = await run_conversation('Saya ingin reservasi', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(model))
         self.assertIn('Tanggal dan jumlah tamu', result['message'])
         self.assertEqual(result['attempted_requests'], 1)
         self.assertEqual(result['actions'], [])
         self.assertNotIn('create_reservation', json.dumps(requests[0]['tools']))
+        system = ' '.join(message['content'] for message in requests[0]['messages'] if message['role'] == 'system')
+        self.assertIn('Tanggal lokal saat ini 2026-12-04 WIB', system)
 
     async def test_confirmed_reservation_tool_keeps_contacts_out_of_model_and_returns_private_receipt(self):
         model_requests = []
@@ -99,10 +115,41 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(dict(request.url.params), {'date': '2026-11-11', 'time': '19:00', 'partySize': '4'})
             self.assertEqual(request.headers['x-session-id'], HEADERS['x-session-id'])
             return httpx.Response(200, json={'data': {'startAt': '2026-11-11T12:00:00Z', 'endAt': '2026-11-11T13:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-11-10T12:00:00Z', 'source': 'restaurant_api'})
-        result = await run_conversation('Reservasi 4 orang besok jam 19.00', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        result = await run_conversation('Tolong buat reservasi untuk 4 orang', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
         self.assertEqual(result['status'], 'ok')
-        self.assertEqual(result['cards'], [{'type': 'availability', 'data': {'startAt': '2026-11-11T12:00:00Z', 'endAt': '2026-11-11T13:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True, 'reason': None}}])
+        self.assertEqual(result['cards'], [{'type': 'availability', 'data': {'startAt': '2026-11-11T12:00:00Z', 'endAt': '2026-11-11T13:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}}])
         self.assertEqual(result['attempted_requests'], 2)
+
+    async def test_complete_weekday_reservation_checks_backend_before_answering(self):
+        availability_calls = []
+        audit_events = []
+        def model(request):
+            self.fail('Complete reservation availability must not depend on model date inference')
+        def api(request):
+            availability_calls.append(dict(request.url.params))
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-04T06:30:00Z', 'endAt': '2026-12-04T08:00:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-12-03T17:00:00Z', 'source': 'restaurant_api'})
+        with patch('conversation_runner.local_now', return_value=datetime(2026, 12, 4, 9, 0, tzinfo=timezone(timedelta(hours=7)))):
+            result = await run_conversation('mau reservasi Jumat jam 13.30 siang buat 4 orang', SETTINGS, 'demo-padang', HEADERS,
+                model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api), audit_events=audit_events)
+        self.assertEqual(availability_calls, [{'date': '2026-12-04', 'time': '13:30', 'partySize': '4'}])
+        self.assertEqual([event['tool'] for event in audit_events], ['check_availability', 'check_availability'])
+        self.assertIn('4 Desember 2026', result['message'])
+        self.assertIn('belum ditahan', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+        self.assertEqual(result['actions'][0]['date'], '2026-12-04')
+        self.assertEqual(result['actions'][0]['time'], '13:30')
+
+    async def test_complete_unavailable_reservation_uses_backend_reason(self):
+        def model(request):
+            self.fail('Unavailable response must be based on backend availability')
+        def api(request):
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-04T00:00:00Z', 'endAt': '2026-12-04T01:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': False, 'reason': 'outside_hours'}, 'retrieved_at': '2026-12-03T17:00:00Z', 'source': 'restaurant_api'})
+        with patch('conversation_runner.local_now', return_value=datetime(2026, 12, 4, 9, 0, tzinfo=timezone(timedelta(hours=7)))):
+            result = await run_conversation('mau reservasi Jumat jam 7 pagi buat 4 orang', SETTINGS, 'demo-padang', HEADERS,
+                model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        self.assertIn('di luar jam operasional', result['message'])
+        self.assertEqual(result['actions'], [])
+        self.assertFalse(result['cards'][0]['data']['available'])
 
     async def test_unavailable_or_multiple_availability_checks_do_not_offer_mismatched_reservation_action(self):
         model_calls = 0

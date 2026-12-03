@@ -10,6 +10,7 @@ test('chat cards allow only bounded public menu/profile fields and reject privat
   assert.throws(() => validatedChatCards([{ type: 'knowledge', data: [{ ...source, text: 'x'.repeat(2001) }] }]));
   for (const value of [[{ type: 'sql', data: {} }], [{ ...card, data: [{ ...card.data[0], tenantId: 'other' }] }], [{ ...card, data: [{ ...card.data[0], price: -1 }] }], Array(4).fill(card)]) assert.throws(() => validatedChatCards(value));
   assert.deepEqual(validatedChatCards([{ type: 'availability', data: { startAt: '2026-11-11T12:00:00.000Z', endAt: '2026-11-11T13:30:00.000Z', timezone: 'Asia/Jakarta', held: false, available: true } }]), [{ type: 'availability', data: { startAt: '2026-11-11T12:00:00.000Z', endAt: '2026-11-11T13:30:00.000Z', timezone: 'Asia/Jakarta', held: false, available: true } }]);
+  assert.deepEqual(validatedChatCards([{ type: 'availability', data: { startAt: '2026-11-11T12:00:00.000Z', endAt: '2026-11-11T13:30:00.000Z', timezone: 'Asia/Jakarta', held: false, available: true, reason: null } }]), [{ type: 'availability', data: { startAt: '2026-11-11T12:00:00.000Z', endAt: '2026-11-11T13:30:00.000Z', timezone: 'Asia/Jakarta', held: false, available: true } }]);
   assert.throws(() => validatedChatCards([{ type: 'availability', data: { startAt: '2026-11-11T12:00:00.000Z', endAt: '2026-11-11T13:30:00.000Z', timezone: 'Asia/Jakarta', held: true, available: true } }]));
 });
 

@@ -46,7 +46,7 @@ export function validatedChatCards(value: unknown) {
         typeof availability.startAt !== "string" || !Number.isFinite(Date.parse(availability.startAt)) ||
         typeof availability.endAt !== "string" || !Number.isFinite(Date.parse(availability.endAt)) ||
         availability.timezone !== "Asia/Jakarta" || availability.held !== false || typeof availability.available !== "boolean" ||
-        ("reason" in availability && (typeof availability.reason !== "string" || availability.reason.length > 200))) throw new ServiceUnavailableException();
+        ("reason" in availability && availability.reason !== null && (typeof availability.reason !== "string" || availability.reason.length > 200))) throw new ServiceUnavailableException();
       return { type: "availability", data: { startAt: availability.startAt, endAt: availability.endAt, timezone: "Asia/Jakarta" as const, held: false as const, available: availability.available, ...(typeof availability.reason === "string" ? { reason: availability.reason } : {}) } };
     }
     throw new ServiceUnavailableException();

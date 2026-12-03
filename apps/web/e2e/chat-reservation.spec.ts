@@ -8,6 +8,7 @@ test("chat reservation collects contact privately and confirms through reservati
     const body = route.request().postDataJSON();
     if (body.reservationContext) {
       createCalls++;
+      expect(route.request().headers().cookie).toContain("restaurant_reservation_demo-padang=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC");
       expect(body.message).not.toContain("081234567890");
       expect(body.reservationContext.guestPhone).toBe("+6281234567890");
       expect(body.reservationContext.date).toBe("2026-12-04");
@@ -21,9 +22,9 @@ test("chat reservation collects contact privately and confirms through reservati
     const action = new URL(route.request().url()).pathname.split("/").pop();
     const reply = (data: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data }) });
     if (action === "receipt") return route.fulfill({ status: 403, contentType: "application/json", body: "{}" });
-    if (action === "session") return route.fulfill({ status: 200, contentType: "application/json", headers: { "set-cookie": "restaurant_reservation_demo-padang=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC; Path=/reservation; HttpOnly; SameSite=Strict" }, body: JSON.stringify({ data: {} }) });
+    if (action === "session") return route.fulfill({ status: 200, contentType: "application/json", headers: { "set-cookie": "restaurant_reservation_demo-padang=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC; Path=/; HttpOnly; SameSite=Strict" }, body: JSON.stringify({ data: {} }) });
     if (action === "management") return reply({});
-    if (action === "confirmations") return reply({ nonce: "chat-nonce", summary: { ...route.request().postDataJSON(), ...receipt } });
+    if (action === "confirmations") return reply({ nonce: "chat-nonce", summary: { ...route.request().postDataJSON(), startAt: receipt.startAt, endAt: receipt.endAt, timezone: receipt.timezone, held: false } });
     if (action === "create") return reply(receipt);
     return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
   });

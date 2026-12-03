@@ -55,7 +55,7 @@ export async function POST(request: Request, context: { params: Promise<{ action
     for (const raw of responseCookies) {
       const match = raw.match(/^([a-z0-9_-]+)=([A-Za-z0-9_-]{43}|);/i);
       if (!match || match[1] !== (action === "session" ? CREATOR : ["management", "logout"].includes(action) ? MANAGEMENT : "")) throw new Error("Invalid private cookie response");
-      result.cookies.set(match[1], match[2], { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/reservation", maxAge: match[2] ? (match[1] === CREATOR ? 2764800 : 1800) : 0 });
+      result.cookies.set(match[1], match[2], { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: match[1] === CREATOR ? "/" : "/reservation", maxAge: match[2] ? (match[1] === CREATOR ? 2764800 : 1800) : 0 });
     }
     return result;
   } catch { return fail(503, "Respons belum dapat dipastikan. Jangan membuat booking baru; coba ulang percobaan yang sama."); }

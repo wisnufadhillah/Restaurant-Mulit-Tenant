@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     for (const raw of response.headers.getSetCookie()) {
       const match = raw.match(/^([a-z0-9_-]+)=([A-Za-z0-9_-]{43});/i);
       if (!match || ![CREATOR, `${CREATOR}_management`].includes(match[1])) return NextResponse.json({ message: "Receipt privat belum dapat disiapkan." }, { status: 503, headers });
-      result.cookies.set(match[1], match[2], { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/reservation", maxAge: match[1] === CREATOR ? 2764800 : 1800 });
+      result.cookies.set(match[1], match[2], { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: match[1] === CREATOR ? "/" : "/reservation", maxAge: match[1] === CREATOR ? 2764800 : 1800 });
     }
     return result;
   } catch { return NextResponse.json({ message: "Asisten belum tersedia. Gunakan halaman restoran atau coba lagi nanti." }, { status: 503, headers }); }

@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { createHash } from "node:crypto";
+import { reservationConflict } from "./reservation-conflict";
 
 export interface ReservationInput {
   date: string;
@@ -58,7 +59,7 @@ export function replayReservation<T extends { tenantId: string; creatorSessionId
   if (!HASH.test(hash)) throw new Error("Invalid reservation request hash");
   if (!existing) return null;
   if (existing.tenantId !== tenantId || existing.creatorSessionId !== owner.id) throw new ForbiddenException();
-  if (existing.requestHash !== hash) throw new ConflictException();
+  if (existing.requestHash !== hash) throw reservationConflict("idempotency_key_reused");
   return existing;
 }
 
@@ -75,5 +76,5 @@ export function confirmationAllowed(owner: ReservationOwner, tenantId: string, h
   if (!HASH.test(hash)) throw new Error("Invalid reservation request hash");
   if (confirmation.tenantId !== tenantId || confirmation.creatorSessionId !== owner.id) throw new ForbiddenException();
   if (confirmation.requestHash !== hash || confirmation.consumedAt !== null || confirmation.invalidatedAt !== null ||
-    !Number.isFinite(confirmation.expiresAt.getTime()) || confirmation.expiresAt.getTime() <= now.getTime()) throw new ConflictException();
+    !Number.isFinite(confirmation.expiresAt.getTime()) || confirmation.expiresAt.getTime() <= now.getTime()) throw reservationConflict("stale_proposal");
 }

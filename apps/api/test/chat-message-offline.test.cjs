@@ -25,17 +25,17 @@ function fixture(transport, menuAvailable = true, drinkAvailable = true) {
 
 const outage = async () => { throw new Error('Synthetic assistant outage'); };
 
-test('assistant outage routes reservation wording and details without requiring menu', async () => {
+test('assistant outage reports reservation failure without creating a booking or prematurely routing to manual form', async () => {
   for (const message of ['Saya ingin reservasi', 'reservasi dong', 'Booking besok jam 19.00 untuk 4 pax', 'Pesan meja 20-11-2026 jam 19.00 4 orang', 'Lihat reservasi', 'Batalkan booking']) {
     for (const menuAvailable of [true, false]) {
       const f = fixture(outage, menuAvailable);
       const result = await f.send(message);
-      assert.equal(result.status, 'partial', message);
+      assert.equal(result.status, 'unavailable', message);
       assert.deepEqual(result.cards, []);
-      assert.deepEqual(result.actions, [{ id: 'reservation-form', type: 'navigate', label: 'Buka form reservasi', target: '#reservasi' }]);
-      assert.match(result.message, /form reservasi/i);
+      assert.deepEqual(result.actions, []);
+      assert.match(result.message, /reservasi manual/i);
       assert.doesNotMatch(result.message, /meja tersedia|terkonfirmasi|ditahan/i);
-      assert.equal(f.menuCalls(), 1);
+      assert.equal(f.menuCalls(), 0);
       assert.equal(f.prompts.length, 1);
     }
   }
@@ -104,9 +104,8 @@ test('date masking checks calendar and standalone boundaries rather than exempti
 });
 
 test('structured unavailable reply keeps its form action and active session checks', async () => {
-  const actions = [{ id: 'reservation-form', type: 'navigate', label: 'Buka form reservasi', target: '#reservasi' }];
-  const f = fixture(async () => ({ status: 'unavailable', message: 'Asisten belum tersedia.', cards: [], actions }));
-  assert.deepEqual((await f.send('Reservasi besok')).actions, actions);
+  const f = fixture(async () => ({ status: 'unavailable', message: 'Asisten belum tersedia.', cards: [], actions: [] }));
+  assert.deepEqual((await f.send('Reservasi besok')).actions, []);
   assert.equal(f.saved.length, 2);
   f.expire();
   await assert.rejects(f.send('Reservasi'));
@@ -114,8 +113,8 @@ test('structured unavailable reply keeps its form action and active session chec
 
 test('reservation fallback releases busy state and preserves five turn budget', async () => {
   const f = fixture(outage, false);
-  for (let i = 0; i < 5; i++) assert.equal((await f.send('Reservasi dong')).status, 'partial');
+  for (let i = 0; i < 5; i++) assert.equal((await f.send('Reservasi dong')).status, 'unavailable');
   await assert.rejects(f.send('Reservasi dong'), error => error.getStatus() === 429);
   assert.equal(f.prompts.length, 5);
-  assert.equal(f.menuCalls(), 5);
+  assert.equal(f.menuCalls(), 0);
 });

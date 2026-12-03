@@ -29,7 +29,7 @@ def today_hours_reply(profile: dict, *, wants_reservation: bool = False) -> str:
                 return f'{minutes // 60:02d}.{minutes % 60:02d}'
             answer = f"Hari ini restoran buka pukul {clock(today['openMinute'])}–{clock(today['closeMinute'])} WIB."
     if wants_reservation:
-        answer += ' ' + RESERVATION_FORM_REPLY
+        answer += ' Kalau ingin reservasi, sebutkan tanggal, jam, dan jumlah tamu.'
     return answer
 
 

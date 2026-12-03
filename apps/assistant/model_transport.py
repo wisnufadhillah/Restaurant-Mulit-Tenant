@@ -1,8 +1,57 @@
 """Count and validate each model HTTP request before forwarding it."""
 import json
+import threading
 import httpx
 from execution_gateway import RequestBudget, BudgetExceeded
 from error_metadata import safe_error_metadata
+
+
+class RotatingOpenRouterTransport(httpx.AsyncBaseTransport):
+    """Retry OpenRouter rate limits with the next configured server-side key."""
+
+    def __init__(self, inner: httpx.AsyncBaseTransport, keys: list[str]):
+        cleaned = [key.strip() for key in keys if key.strip()]
+        if not cleaned:
+            raise ValueError('At least one OpenRouter key is required')
+        self.inner = inner
+        self.keys = cleaned
+        self._next_index = 0
+        self._invalid_keys: set[str] = set()
+        self._lock = threading.Lock()
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        body = await request.aread()
+        with self._lock:
+            start = self._next_index % len(self.keys)
+            self._next_index = (self._next_index + 1) % len(self.keys)
+        last_response: httpx.Response | None = None
+        for offset in range(len(self.keys)):
+            index = (start + offset) % len(self.keys)
+            key = self.keys[index]
+            with self._lock:
+                if key in self._invalid_keys:
+                    continue
+            headers = request.headers.copy()
+            headers['Authorization'] = f'Bearer {key}'
+            retry = httpx.Request(request.method, request.url, headers=headers, content=body, extensions=request.extensions)
+            response = await self.inner.handle_async_request(retry)
+            if response.status_code in (401, 403):
+                with self._lock:
+                    self._invalid_keys.add(key)
+                await response.aclose()
+                continue
+            if response.status_code == 429:
+                if last_response is not None:
+                    await last_response.aclose()
+                last_response = response
+                continue
+            return response
+        if last_response is not None:
+            return last_response
+        return httpx.Response(401, request=request)
+
+    async def aclose(self):
+        await self.inner.aclose()
 
 
 class BudgetTransport(httpx.AsyncBaseTransport):

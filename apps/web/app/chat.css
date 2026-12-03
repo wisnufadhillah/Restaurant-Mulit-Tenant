@@ -31,6 +31,15 @@
 .sela-chat-panel .sela-chat-header h2 { font-family: inherit; font-size: 15px; line-height: 1.3; margin: 0; letter-spacing: normal; }
 .sela-chat-panel .sela-chat-header p { font-size: 11px; margin: 4px 0 0; color: #536358; }
 .sela-chat-close { width: 44px; height: 44px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 24px; line-height: 1; border-radius: 50%; cursor: pointer; flex-shrink: 0; }
+.sela-chat-reset { min-height: 32px; padding: 4px 10px; border: 1px solid var(--senja-line); border-radius: 8px; background: var(--senja-paper); color: #20392b; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
+.sela-chat-markdown { display: grid; gap: 8px; }
+.sela-chat-markdown h3, .sela-chat-markdown h4, .sela-chat-markdown h5 { margin: 0; font-size: 13px; line-height: 1.4; }
+.sela-chat-markdown ul, .sela-chat-markdown ol { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
+.sela-chat-markdown blockquote { margin: 0; padding-inline-start: 10px; border-inline-start: 2px solid #b8c4b6; color: #536358; }
+.sela-chat-markdown code { padding: 1px 4px; border-radius: 4px; background: #eeeade; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.sela-chat-markdown pre { margin: 0; padding: 10px; border-radius: 8px; background: #1d2a22; color: #f6f4ec; overflow-x: auto; }
+.sela-chat-markdown pre code { padding: 0; background: transparent; color: inherit; }
+.sela-chat-markdown a { text-decoration: underline; text-underline-offset: 2px; }
 .sela-chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px; display: flex; flex-direction: column; gap: 14px; background: #eeeade; }
 .sela-chat-bubble { flex-shrink: 0; max-width: 88%; padding: 12px 14px; border-radius: 16px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; box-shadow: 0 2px 5px rgb(32 57 43 / .04); }
 .sela-chat-assistant { align-self: flex-start; background: #fffdf7; border: 1px solid var(--senja-line); border-end-start-radius: 5px; }
@@ -78,6 +87,9 @@
 .sela-chat-card dl { margin: 8px 0; }
 .sela-chat-card dl > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 4px; }
 .sela-chat-card dd { margin: 0; }
+.sela-chat-panel > .sela-chat-card { margin: 0; max-height: 48%; overflow-y: auto; border-top: 1px solid var(--senja-line); background: #fffdf7; }
+.sela-chat-card label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.sela-chat-card p[role="alert"] { color: #8a291c; }
 .sela-chat-menu-item { display: grid; gap: 6px; padding: 12px; margin-block: 10px; border: 1px solid var(--senja-line); border-radius: 10px; background: #fffdf7; }
 .sela-chat-menu-item p { margin: 0; }
 .sela-chat-menu-item button { justify-self: stretch; min-height: 44px; padding: 7px 12px; }
@@ -93,3 +105,4 @@
   .sela-chat-log { padding-inline: 14px; }
   .sela-chat-footer { padding-inline: 14px; }
 }
+.sela-chat-manual-link { font-size: .75rem; opacity: .75; }

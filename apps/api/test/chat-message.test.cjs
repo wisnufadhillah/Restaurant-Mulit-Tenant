@@ -29,7 +29,30 @@ test('chat turn binds server context, redacts input and fails safely without ret
   } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
 });
 
-test('assistant outage keeps a reservation request on the reservation path', async () => {
+test('confirmed reservation context stays out of chat history and returns receipt cookies', async () => {
+  const old = process.env.INTERNAL_CONTEXT_SECRET; process.env.INTERNAL_CONTEXT_SECRET = randomBytes(32).toString('base64url');
+  try {
+    const sessions = new ChatSessionsService(), session = await sessions.create('demo-padang');
+    const request = { headers: { origin: 'http://127.0.0.1:3000', cookie: `restaurant_chat=${session.token}`, 'x-reservation-session': 'C'.repeat(43) }, socket: {} }, headers = {};
+    const response = { setHeader(name, value) { headers[name] = value; } };
+    const phone = '+6281234567890';
+    const transport = { async send(body) {
+      assert.ok(!JSON.stringify(body.message).includes(phone));
+      assert.equal(body.reservationContext.guestPhone, phone);
+      assert.equal(body.reservationContext.creatorToken, 'C'.repeat(43));
+      assert.equal(body.reservationContext.nonce, 'N'.repeat(43));
+      return { status: 'ok', message: 'Reservasi berhasil dibuat.', cards: [], reservation: { referenceCode: 'synthetic-ref', startAt: '2026-12-20T12:00:00.000Z', endAt: '2026-12-20T13:30:00.000Z', timezone: 'Asia/Jakarta', partySize: 2, status: 'confirmed', creatorToken: 'C'.repeat(43), managementToken: 'B'.repeat(43), idempotencyKey: body.reservationContext.idempotencyKey }, attempted_requests: 2, diagnostics: [] };
+    } };
+    const controller = new ChatMessageController(sessions, transport, {});
+    const result = await controller.send({ message: `Customer mengonfirmasi reservasi 2026-12-20 pukul 19:00 untuk 2 tamu.`, reservationContext: { date: '2026-12-20', time: '19:00', partySize: 2, guestName: 'Tamu Uji', guestPhone: phone, idempotencyKey: 'reservation-attempt-1234', nonce: 'N'.repeat(43) } }, request, response);
+    assert.equal(result.reservation.referenceCode, 'synthetic-ref');
+    assert.ok(!JSON.stringify(await sessions.history(session.token, 'demo-padang')).includes(phone));
+    assert.equal(headers['Set-Cookie'].length, 2);
+    assert.ok(!JSON.stringify(result).includes('C'.repeat(43)));
+  } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
+});
+
+test('assistant outage reports reservation failure for widget fallback without creating a booking', async () => {
   const old = process.env.INTERNAL_CONTEXT_SECRET;
   process.env.INTERNAL_CONTEXT_SECRET = randomBytes(32).toString('base64url');
   try {
@@ -39,9 +62,9 @@ test('assistant outage keeps a reservation request on the reservation path', asy
     const menu = { publicList: async () => ({ data: [{ id: 'synthetic', name: 'Dendeng balado', description: 'Demo', price: 38000, isAvailable: true }] }) };
     const controller = new ChatMessageController(sessions, transport, menu);
     const result = await controller.send({ message: 'Saya ingin reservasi' }, request, response);
-    assert.equal(result.status, 'partial');
-    assert.match(result.message, /form reservasi/i);
-    assert.deepEqual(result.actions, [{ id: 'reservation-form', type: 'navigate', label: 'Buka form reservasi', target: '#reservasi' }]);
+    assert.equal(result.status, 'unavailable');
+    assert.match(result.message, /reservasi manual/i);
+    assert.deepEqual(result.actions, []);
     assert.deepEqual(result.cards, []);
   } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
 });

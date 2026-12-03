@@ -32,6 +32,7 @@ def create_restaurant_agent(settings: ModelSettings, base_url: str, tenant_slug:
         "OPENROUTER_ALLOWED_MODELS": ",".join(settings.allowed_models),
         "OPENROUTER_API_KEY": settings.api_key,
     })
+    # TODO(llm-wrapper): this factory exposes an Agno tool-calling agent; the text-only wrapper cannot replace its tool contract.
     model = OpenRouter(id=checked.model_id, api_key=checked.api_key, max_tokens=512, timeout=10, max_retries=0, retries=0, http_client=http_client)
     return Agent(
         model=model,

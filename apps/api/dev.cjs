@@ -1,8 +1,9 @@
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
+require("dotenv").config({ path: path.join(__dirname, ".env"), override: false, quiet: true });
 
 const root = path.resolve(__dirname, "../..");
-const agno = path.join(root, "agno-v2");
+const assistant = path.join(root, "apps", "assistant");
 const children = [];
 let stopping = false;
 
@@ -22,8 +23,8 @@ function stop(code = 0) {
   setTimeout(() => process.exit(code), 250);
 }
 
-const conversation = spawn("uv", ["run", "--project", agno, "--locked", "uvicorn", "app.main:app", "--app-dir", agno, "--host", "127.0.0.1", "--port", "8010", "--no-access-log"], {
-  cwd: root,
+const conversation = spawn("uv", ["run", "--project", assistant, "--locked", "python", "conversation_server.py"], {
+  cwd: assistant,
   stdio: "inherit",
 });
 children.push(conversation);

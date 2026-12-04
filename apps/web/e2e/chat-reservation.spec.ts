@@ -65,3 +65,29 @@ test("chat shows manual form after two consecutive assistant failures", async ({
   await expect(page.getByText("Isi form manual", { exact: true })).toBeVisible();
   expect(calls).toBe(2);
 });
+
+test("a new reservation request removes the previous slot action", async ({ page }) => {
+  let calls = 0;
+  const actions = [
+    { id: "old-slot", type: "reservation", label: "Lanjutkan reservasi", target: "#reservasi", date: "2026-12-04", time: "14:30", partySize: 1 },
+    { id: "current-slot", type: "reservation", label: "Lanjutkan reservasi", target: "#reservasi", date: "2026-12-04", time: "13:30", partySize: 4 },
+  ];
+  await page.route("**/chat/session", route => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+  await page.route("**/chat/messages", route => {
+    const action = actions[calls++];
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ok", message: "Slot tersedia.", actions: [action] }) });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Chat AI", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const input = dialog.getByLabel("Pesan untuk asisten");
+  await input.fill("reservasi slot pertama"); await input.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Lanjutkan reservasi", exact: true })).toHaveCount(1);
+  await input.fill("mau reservasi Jumat jam 13.30 siang buat 4 orang"); await input.press("Enter");
+  const action = dialog.getByRole("button", { name: "Lanjutkan reservasi", exact: true });
+  await expect(action).toHaveCount(1);
+  await action.click();
+  await expect(dialog.getByLabel("Tanggal (WIB)")).toHaveValue("2026-12-04");
+  await expect(dialog.getByLabel("Jam (WIB)")).toHaveValue("13:30");
+  await expect(dialog.getByLabel("Jumlah tamu")).toHaveValue("4");
+});

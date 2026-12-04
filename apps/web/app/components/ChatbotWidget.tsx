@@ -130,10 +130,11 @@ export default function ChatbotWidget() {
     if (pending || !input.trim()) return;
 
     const text = safeChatText(input.trim());
-    const requestMessages: ChatMessage[] = [...messages, { role: "user" as const, content: text }].slice(-MAX_STORED_MESSAGES);
+    const requestMessages: ChatMessage[] = [...messages.map(item => item.action?.type === "reservation" ? { ...item, action: undefined } : item), { role: "user" as const, content: text }].slice(-MAX_STORED_MESSAGES);
 
     setInput("");
     setError("");
+    setReservationAction(null);
     setPending(true);
     setMessages([...requestMessages, { role: "assistant", content: "" }]);
 

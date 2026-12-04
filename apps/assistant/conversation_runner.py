@@ -115,6 +115,29 @@ def reservation_availability_reply(request, data):
     return f'{date_label} pukul {time_label} WIB: {detail} Sebutkan jam lain agar saya periksa.'
 
 
+def reservation_clarification(message):
+    if not asks_reservation(message):
+        return None
+    text = message.casefold().replace("jum'at", 'jumat').replace('jum’at', 'jumat')
+    if not re.search(r'\b(?:mau|ingin|pengen|buat|bikin|pesan|booking)\b', text):
+        return None
+    if re.search(r'\b(?:aturan|syarat|kebijakan|cara|biaya)\b', text):
+        return None
+    time_match = re.search(r'\b(?:jam|pukul)\s*(\d{1,2})(?:[.:](\d{2}))?\s*(?:pagi|siang|sore|malam|wib)?\b', text)
+    party_match = re.search(r'\b(\d{1,2}|dua belas|sebelas|sepuluh|sembilan|delapan|tujuh|enam|lima|empat|tiga|dua|satu)\s*(?:orang|tamu|pax)\b', text)
+    has_date = bool(re.search(r'\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b|\bhari ini\b|\bbesok\b|\blusa\b|\b(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b', text))
+    missing = [name for name, present in (('tanggal', has_date), ('jam', bool(time_match)), ('jumlah tamu', bool(party_match))) if not present]
+    if not missing:
+        return None
+    if missing == ['tanggal'] and time_match and party_match:
+        time_text = time_match.group(1) + '.' + (time_match.group(2) or '00')
+        party_text = NUMBER_WORDS.get(party_match.group(1), party_match.group(1))
+        return f'Jam {time_text} untuk {party_text} orang. Tanggal berapa yang Anda inginkan?'
+    if missing == ['tanggal', 'jam', 'jumlah tamu']:
+        return 'Tanggal, jam, dan jumlah tamu berapa untuk reservasi?'
+    return f'Agar saya cek ketersediaan, mohon lengkapi {" dan ".join(missing)}.'
+
+
 async def run_conversation(message, settings, tenant_slug, internal_headers, *, history=None, reservation_context=None, audit_events=None, model_transport=None, api_transport=None, api_origin=None):
     checked = ModelSettings.from_environment({"OPENROUTER_MODEL": settings.model_id, "OPENROUTER_ALLOWED_MODELS": ",".join(settings.allowed_models), "OPENROUTER_API_KEY": settings.api_key})
     if not isinstance(tenant_slug, str) or not __import__('re').fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', tenant_slug) or len(tenant_slug) > 80:
@@ -363,6 +386,9 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     profile = await read('restaurant')
                     cards.clear()
                     return today_hours_reply(profile, wants_reservation=asks_reservation(prompt))
+                clarification = None if reservation_context else reservation_clarification(prompt)
+                if clarification:
+                    return clarification
                 reservation_request = None if reservation_context else parse_complete_reservation(prompt)
                 if reservation_request:
                     result = await check_availability(reservation_request['date'], reservation_request['time'], reservation_request['party_size'])

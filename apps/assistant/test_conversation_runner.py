@@ -164,6 +164,17 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['actions'], [])
         self.assertFalse(result['cards'][0]['data']['available'])
 
+    async def test_unconfigured_operating_hours_suggests_another_date_not_another_time(self):
+        def model(request):
+            self.fail('Availability guidance must use the backend reason')
+        def api(request):
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-05T08:00:00Z', 'endAt': '2026-12-05T09:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': False, 'reason': 'hours_unconfigured'}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        result = await run_conversation('saya mau reservasi Sabtu 5 Desember 2026 jam 15.00 buat 3 orang', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        self.assertIn('jam operasional belum dikonfigurasi', result['message'])
+        self.assertIn('pilih tanggal lain', result['message'])
+        self.assertNotIn('Sebutkan jam lain', result['message'])
+
     async def test_unavailable_or_multiple_availability_checks_do_not_offer_mismatched_reservation_action(self):
         model_calls = 0
         availability_calls = []

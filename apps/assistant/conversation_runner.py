@@ -113,16 +113,15 @@ def reservation_availability_reply(request, data):
         return f'{date_label} pukul {time_label} WIB tersedia untuk {request["party_size"]} orang. Slot belum ditahan; pilih Lanjutkan reservasi untuk mengisi nama dan nomor telepon.'
     reason = data.get('reason')
     if reason == 'outside_hours':
-        detail = 'Waktu tersebut berada di luar jam operasional.'
+        return f'{date_label} pukul {time_label} WIB berada di luar jam operasional. Sebutkan jam lain pada tanggal tersebut.'
     elif reason == 'hours_unconfigured':
-        detail = 'Jam operasional untuk tanggal tersebut belum dikonfigurasi.'
+        return f'{date_label}: jam operasional belum dikonfigurasi. Silakan hubungi restoran atau pilih tanggal lain.'
     elif reason == 'closed':
-        detail = 'Restoran tutup pada tanggal tersebut.'
+        return f'{date_label}: restoran tutup. Silakan pilih tanggal lain.'
     elif reason == 'no_table':
-        detail = f'Meja untuk {request["party_size"]} orang tidak tersedia pada waktu tersebut.'
+        return f'{date_label} pukul {time_label} WIB: meja untuk {request["party_size"]} orang tidak tersedia. Sebutkan jam lain pada tanggal tersebut.'
     else:
-        detail = 'Slot tersebut tidak tersedia.'
-    return f'{date_label} pukul {time_label} WIB: {detail} Sebutkan jam lain agar saya periksa.'
+        return f'{date_label} pukul {time_label} WIB: slot tidak tersedia. Sebutkan tanggal atau jam lain.'
 
 
 def reservation_clarification(message):

@@ -48,6 +48,25 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['actions'][0], {'id': 'reservation-details', 'type': 'reservation', 'label': 'Lanjutkan reservasi', 'target': '#reservasi', 'date': '2026-12-11', 'time': '20:00', 'partySize': 2})
         self.assertTrue(result['cards'][0]['data']['available'])
 
+    async def test_reservation_details_survive_multiple_clarification_turns(self):
+        def forbidden(request):
+            self.fail('A completed multi-turn reservation must use availability, not the model')
+        def api(request):
+            self.assertEqual(dict(request.url.params), {'date': '2026-12-05', 'time': '15:00', 'partySize': '3'})
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-05T08:00:00Z', 'endAt': '2026-12-05T09:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        history = [
+            {'role': 'user', 'content': 'Saya ingin reservasi'},
+            {'role': 'assistant', 'content': 'Tanggal, jam, dan jumlah tamu berapa untuk reservasi?'},
+            {'role': 'user', 'content': 'besok'},
+            {'role': 'assistant', 'content': 'Agar saya cek ketersediaan, mohon lengkapi jam dan jumlah tamu.'},
+        ]
+        result = await run_conversation('15.00 dan 3', SETTINGS, 'demo-padang', HEADERS,
+            history=history, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['attempted_requests'], 0)
+        self.assertEqual(result['actions'][0]['date'], '2026-12-05')
+        self.assertEqual(result['actions'][0]['time'], '15:00')
+        self.assertEqual(result['actions'][0]['partySize'], 3)
+
     async def test_reservation_without_details_asks_for_date_time_and_party_size(self):
         def forbidden(request):
             self.fail('An empty reservation request should be clarified without model or API')
@@ -151,6 +170,131 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['attempted_requests'], 0)
         self.assertEqual(result['actions'][0]['date'], '2026-12-04')
         self.assertEqual(result['actions'][0]['time'], '13:30')
+
+    async def test_named_month_date_without_weekday_reaches_availability(self):
+        def forbidden(request):
+            self.fail('A valid named month date should not need model interpretation')
+        def api(request):
+            self.assertEqual(dict(request.url.params), {'date': '2026-12-11', 'time': '20:00', 'partySize': '2'})
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        result = await run_conversation('Saya mau reservasi tanggal 11 Desember 2026 jam 20.00 buat 2 orang', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['attempted_requests'], 0)
+        self.assertEqual(result['actions'][0]['date'], '2026-12-11')
+
+    async def test_weekday_and_day_number_resolve_the_stated_calendar_day(self):
+        def forbidden(request):
+            self.fail('A consistent weekday and day number should resolve without model inference')
+        def api(request):
+            self.assertEqual(dict(request.url.params), {'date': '2026-12-14', 'time': '15:00', 'partySize': '3'})
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-14T08:00:00Z', 'endAt': '2026-12-14T09:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        with patch('conversation_runner.local_now', return_value=datetime(2026, 12, 4, 9, 0, tzinfo=timezone(timedelta(hours=7)))):
+            result = await run_conversation('Saya mau reservasi Senin tanggal 14 jam 15.00 buat 3 orang', SETTINGS, 'demo-padang', HEADERS,
+                model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['actions'][0]['date'], '2026-12-14')
+
+    async def test_conflicting_weekday_and_explicit_date_is_clarified(self):
+        def forbidden(request):
+            self.fail('A conflicting weekday and date must not be sent to model or availability')
+        result = await run_conversation('Saya mau reservasi Senin tanggal 8 Desember 2026 jam 15.00 buat 3 orang', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
+        self.assertIn('Hari dan tanggalnya tidak cocok', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_ambiguous_twelve_hour_time_is_clarified_without_model(self):
+        def forbidden(request):
+            self.fail('An ambiguous clock time must not be guessed by the model')
+        result = await run_conversation('Saya mau reservasi 2026-12-11 jam 8 buat 2 orang', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
+        self.assertIn('08.00 pagi atau 20.00 malam', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_ambiguous_time_followup_resolves_original_reservation(self):
+        def forbidden(request):
+            self.fail('A deterministic time clarification must not call the model')
+        def api(request):
+            self.assertEqual(dict(request.url.params), {'date': '2026-12-11', 'time': '20:00', 'partySize': '2'})
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        history = [
+            {'role': 'user', 'content': 'Saya mau reservasi 11 Desember 2026 jam 8 buat 2 orang'},
+            {'role': 'assistant', 'content': 'Jam 08.00 maksudnya pagi atau malam? Contoh: 08.00 pagi atau 20.00 malam.'},
+        ]
+        result = await run_conversation('malam', SETTINGS, 'demo-padang', HEADERS, history=history,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertTrue(result['actions'], repr(result))
+        self.assertEqual(result['actions'][0]['time'], '20:00')
+
+    async def test_ambiguous_time_survives_later_missing_detail_followups(self):
+        def forbidden(request):
+            self.fail('A deterministic multi-turn reservation must not call the model')
+        def api(request):
+            self.assertEqual(dict(request.url.params), {'date': '2026-12-11', 'time': '20:00', 'partySize': '2'})
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        history = [
+            {'role': 'user', 'content': 'Saya mau reservasi jam 8 buat 2 orang'},
+            {'role': 'assistant', 'content': 'Jam 08.00 maksudnya pagi atau malam? Contoh: 08.00 pagi atau 20.00 malam.'},
+            {'role': 'user', 'content': 'malam'},
+            {'role': 'assistant', 'content': 'Agar saya cek ketersediaan, mohon lengkapi tanggal.'},
+        ]
+        result = await run_conversation('11 Desember 2026', SETTINGS, 'demo-padang', HEADERS, history=history,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['actions'][0]['time'], '20:00')
+
+    async def test_invalid_party_followup_replaces_previous_value(self):
+        def forbidden(request):
+            self.fail('A deterministic party-size correction must not call the model')
+        def api(request):
+            self.assertEqual(dict(request.url.params), {'date': '2026-12-11', 'time': '20:00', 'partySize': '3'})
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        history = [
+            {'role': 'user', 'content': 'Saya mau reservasi 11 Desember 2026 jam 20.00 buat 13 orang'},
+            {'role': 'assistant', 'content': 'Jumlah tamu harus antara 1 dan 12 orang. Berapa jumlah tamu yang Anda inginkan?'},
+        ]
+        result = await run_conversation('3', SETTINGS, 'demo-padang', HEADERS, history=history,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['actions'][0]['partySize'], 3)
+
+    async def test_invalid_time_and_party_size_are_clarified_without_model(self):
+        def forbidden(request):
+            self.fail('Invalid reservation details must not be passed to the model or availability')
+        cases = (
+            ('jam 25.00', 'jam 25.00 belum valid'),
+            ('jam 15.60', 'menit harus antara 00 dan 59'),
+            ('jam 15.00 buat 13 orang', 'jumlah tamu harus antara 1 dan 12'),
+        )
+        for details, expected in cases:
+            with self.subTest(details=details):
+                result = await run_conversation(f'Saya mau reservasi Jumat {details}', SETTINGS, 'demo-padang', HEADERS,
+                    model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
+                self.assertIn(expected.casefold(), result['message'].casefold())
+                self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_explicit_date_conflicting_with_relative_date_is_clarified(self):
+        def forbidden(request):
+            self.fail('Conflicting dates must not be interpreted by the model or sent to availability')
+        with patch('conversation_runner.local_now', return_value=datetime(2026, 12, 4, 9, 0, tzinfo=timezone(timedelta(hours=7)))):
+            result = await run_conversation('Saya mau reservasi besok tanggal 7 Desember 2026 jam 15.00 buat 3 orang', SETTINGS, 'demo-padang', HEADERS,
+                model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
+        self.assertIn('Hari dan tanggalnya tidak cocok', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_impossible_calendar_date_is_clarified_without_model(self):
+        def forbidden(request):
+            self.fail('An impossible calendar date must not be interpreted by the model or sent to availability')
+        result = await run_conversation('Saya mau reservasi tanggal 31 Februari 2026 jam 15.00 buat 3 orang', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
+        self.assertIn('Tanggal tersebut tidak valid', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_unavailable_table_message_does_not_promise_another_hour_will_work(self):
+        def model(request):
+            self.fail('Availability failure should be explained from backend result')
+        def api(request):
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': False, 'reason': 'no_table'}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        result = await run_conversation('Saya mau reservasi Jumat 11 Desember 2026 jam 20.00 buat 2 orang', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        self.assertIn('Coba tanggal atau jam lain', result['message'])
+        self.assertNotIn('akan tersedia', result['message'])
 
     async def test_complete_unavailable_reservation_uses_backend_reason(self):
         def model(request):

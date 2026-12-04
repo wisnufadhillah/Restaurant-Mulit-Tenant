@@ -27,11 +27,91 @@ def local_now():
     return datetime.now(WIB)
 
 
+def reservation_date_conflict(message, now):
+    text = message.casefold().replace("jum'at", 'jumat').replace('jum’at', 'jumat')
+    weekday_match = re.search(r'\b(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b', text)
+    iso_date = re.search(r'\b20\d{2}-\d{2}-\d{2}\b', text)
+    numeric_date = re.search(r'\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b', text)
+    named_date = re.search(r'\b(\d{1,2})\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\s+(20\d{2})\b', text)
+    explicit = None
+    try:
+        if iso_date:
+            explicit = date.fromisoformat(iso_date.group(0))
+        elif numeric_date:
+            explicit = date(int(numeric_date.group(3)), int(numeric_date.group(2)), int(numeric_date.group(1)))
+        elif named_date:
+            month = next(index for index, name in enumerate(MONTHS_ID, 1) if name.casefold() == named_date.group(2))
+            explicit = date(int(named_date.group(3)), month, int(named_date.group(1)))
+    except ValueError:
+        return False
+    relative = None
+    if re.search(r'\bhari ini\b', text):
+        relative = now.date()
+    elif re.search(r'\bbesok\b', text):
+        relative = now.date() + timedelta(days=1)
+    elif re.search(r'\blusa\b', text):
+        relative = now.date() + timedelta(days=2)
+    day_only = re.search(r'\btanggal\s+(\d{1,2})\b', text)
+    if day_only and not explicit and not relative:
+        day = int(day_only.group(1))
+        year, month = now.year, now.month
+        if day < now.day:
+            month += 1
+            if month == 13:
+                year, month = year + 1, 1
+        try:
+            stated_day = date(year, month, day)
+        except ValueError:
+            return False
+        explicit = stated_day
+    if explicit and relative and explicit != relative:
+        return True
+    stated_date = explicit or relative
+    if weekday_match and stated_date:
+        return stated_date.weekday() != WEEKDAYS.index(weekday_match.group(1))
+    return False
+
+
+def reservation_date_invalid(message, now):
+    text = message.casefold()
+    iso_date = re.search(r'\b20\d{2}-\d{2}-\d{2}\b', text)
+    numeric_date = re.search(r'\b(\d{1,2})[/-](\d{1,2})[/-]20\d{2}\b', text)
+    named_date = re.search(r'\b(\d{1,2})\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)(?:\s+(20\d{2}))?\b', text)
+    day_only = re.search(r'\btanggal\s+(\d{1,2})\b', text)
+    try:
+        if iso_date:
+            date.fromisoformat(iso_date.group(0))
+        elif numeric_date:
+            date(int(numeric_date.group(3)), int(numeric_date.group(2)), int(numeric_date.group(1)))
+        elif named_date:
+            month = next(index for index, name in enumerate(MONTHS_ID, 1) if name.casefold() == named_date.group(2))
+            year = int(named_date.group(3) or now.year)
+            parsed = date(year, month, int(named_date.group(1)))
+            if not named_date.group(3) and parsed < now.date():
+                date(year + 1, month, int(named_date.group(1)))
+        elif day_only:
+            day = int(day_only.group(1))
+            if day < 1 or day > 31:
+                return True
+            if re.search(r'\b(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b', text):
+                year, month = now.year, now.month
+                if day < now.day:
+                    month += 1
+                    if month == 13:
+                        year, month = year + 1, 1
+                date(year, month, day)
+    except ValueError:
+        return True
+    return False
+
+
 def parse_complete_reservation(message, now=None):
     if not asks_reservation(message):
         return None
     now = now or local_now()
     text = message.casefold().replace('jum\'at', 'jumat').replace('jum’at', 'jumat')
+    if reservation_date_conflict(text, now):
+        return None
     time_match = re.search(r'\b(?:jam|pukul)\s*(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam|wib)?\b', text)
     party_match = re.search(r'\b(\d{1,2}|dua belas|sebelas|sepuluh|sembilan|delapan|tujuh|enam|lima|empat|tiga|dua|satu)\s*(?:orang|tamu|pax)\b', text)
     if not time_match or not party_match:
@@ -60,6 +140,8 @@ def parse_complete_reservation(message, now=None):
     iso_date = re.search(r'\b(20\d{2})-(\d{2})-(\d{2})\b', text)
     numeric_date = re.search(r'\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b', text)
     named_date = re.search(r'\b(\d{1,2})\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)(?:\s+(20\d{2}))?\b', text)
+    day_only = re.search(r'\btanggal\s+(\d{1,2})\b', text)
+    weekday_match = re.search(r'\b(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b', text)
     months = {name.casefold(): index for index, name in enumerate(MONTHS_ID, start=1)}
     if iso_date:
         try:
@@ -79,6 +161,19 @@ def parse_complete_reservation(message, now=None):
                 requested_date = date(year + 1, requested_date.month, requested_date.day)
         except ValueError:
             return None
+    elif day_only and weekday_match:
+        day = int(day_only.group(1))
+        year, month = now.year, now.month
+        if day < now.day:
+            month += 1
+            if month == 13:
+                year, month = year + 1, 1
+        try:
+            requested_date = date(year, month, day)
+        except ValueError:
+            return None
+        if requested_date.weekday() != WEEKDAYS.index(weekday_match.group(1)):
+            return None
     elif re.search(r'\bhari ini\b', text):
         requested_date = now.date()
     elif re.search(r'\bbesok\b', text):
@@ -86,7 +181,6 @@ def parse_complete_reservation(message, now=None):
     elif re.search(r'\blusa\b', text):
         requested_date = now.date() + timedelta(days=2)
     else:
-        weekday_match = re.search(r'\b(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b', text)
         if not weekday_match:
             return None
         weekday = WEEKDAYS.index(weekday_match.group(1))
@@ -119,7 +213,7 @@ def reservation_availability_reply(request, data):
     elif reason == 'closed':
         return f'{date_label}: restoran tutup. Silakan pilih tanggal lain.'
     elif reason == 'no_table':
-        return f'{date_label} pukul {time_label} WIB: meja untuk {request["party_size"]} orang tidak tersedia. Sebutkan jam lain pada tanggal tersebut.'
+        return f'{date_label} pukul {time_label} WIB: meja untuk {request["party_size"]} orang belum tersedia. Coba tanggal atau jam lain, atau hubungi restoran untuk memastikan kapasitas.'
     else:
         return f'{date_label} pukul {time_label} WIB: slot tidak tersedia. Sebutkan tanggal atau jam lain.'
 
@@ -132,9 +226,27 @@ def reservation_clarification(message):
         return None
     if re.search(r'\b(?:aturan|syarat|kebijakan|cara|biaya)\b', text):
         return None
-    time_match = re.search(r'\b(?:jam|pukul)\s*(\d{1,2})(?:[.:](\d{2}))?\s*(?:pagi|siang|sore|malam|wib)?\b', text)
+    now = local_now()
+    if reservation_date_conflict(text, now):
+        return 'Hari dan tanggalnya tidak cocok. Tanggal mana yang Anda maksud?'
+    if reservation_date_invalid(text, now):
+        return 'Tanggal tersebut tidak valid. Sebutkan tanggal kalender yang benar.'
+    time_match = re.search(r'\b(?:jam|pukul)\s*(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam|wib)?\b', text)
     party_match = re.search(r'\b(\d{1,2}|dua belas|sebelas|sepuluh|sembilan|delapan|tujuh|enam|lima|empat|tiga|dua|satu)\s*(?:orang|tamu|pax)\b', text)
-    has_date = bool(re.search(r'\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b|\bhari ini\b|\bbesok\b|\blusa\b|\b(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b', text))
+    if time_match:
+        hour, minute, period = int(time_match.group(1)), int(time_match.group(2) or 0), time_match.group(3)
+        if hour > 23 or minute > 59:
+            return f'Jam {hour:02d}.{minute:02d} belum valid. Gunakan jam 00.00 sampai 23.59.' if hour > 23 else f'Menit harus antara 00 dan 59; jam {hour:02d}.{minute:02d} belum valid.'
+        if period and period != 'wib' and hour > 12 and period not in ('siang', 'sore'):
+            return 'Keterangan waktu tidak cocok dengan jamnya. Mohon sebutkan jam dalam format 24 jam, misalnya 20.00 WIB.'
+        if not period and 0 < hour < 13:
+            return f'Jam {hour:02d}.{minute:02d} maksudnya pagi atau malam? Contoh: {hour:02d}.{minute:02d} pagi atau {hour + 12:02d}.{minute:02d} malam.'
+    if party_match:
+        raw_party_size = party_match.group(1)
+        party_size = NUMBER_WORDS.get(raw_party_size, int(raw_party_size) if raw_party_size.isdigit() else 0)
+        if not 1 <= party_size <= 12:
+            return 'Jumlah tamu harus antara 1 dan 12 orang. Berapa jumlah tamu yang Anda inginkan?'
+    has_date = bool(re.search(r'\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b|\b\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)(?:\s+20\d{2})?\b|\bhari ini\b|\bbesok\b|\blusa\b|\b(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b', text))
     missing = [name for name, present in (('tanggal', has_date), ('jam', bool(time_match)), ('jumlah tamu', bool(party_match))) if not present]
     if not missing:
         return None
@@ -147,18 +259,86 @@ def reservation_clarification(message):
     return f'Agar saya cek ketersediaan, mohon lengkapi {" dan ".join(missing)}.'
 
 
+def reservation_clarification_fields(reply):
+    if not isinstance(reply, str):
+        return None
+    correction = reservation_clarification_correction(reply)
+    if correction:
+        return correction
+    if reply == 'Tanggal, jam, dan jumlah tamu berapa untuk reservasi?':
+        return ('tanggal', 'jam', 'jumlah tamu')
+    if reply.endswith('Tanggal berapa yang Anda inginkan?'):
+        return ('tanggal',)
+    prefix = 'Agar saya cek ketersediaan, mohon lengkapi '
+    if reply.startswith(prefix):
+        fields = tuple(reply[len(prefix):].rstrip('.') .split(' dan '))
+        return fields if fields and all(field in ('tanggal', 'jam', 'jumlah tamu') for field in fields) else None
+    return None
+
+
+def reservation_clarification_correction(reply):
+    if re.match(r'Jam \d{2}\.\d{2} maksudnya|Jam \d{2}\.\d{2} belum valid|Menit harus antara|Keterangan waktu tidak cocok', reply):
+        return ('jam',)
+    if reply.startswith('Jumlah tamu harus antara'):
+        return ('jumlah tamu',)
+    if reply.startswith('Tanggal tersebut tidak valid') or reply.startswith('Hari dan tanggalnya tidak cocok'):
+        return ('tanggal',)
+    return None
+
+
+def normalize_reservation_reply(message, fields):
+    text = message.strip()
+    if 'jam' in fields and not re.search(r'\b(?:jam|pukul)\b', text):
+        clock = re.search(r'(?<![\w/])(\d{1,2}[.:]\d{2})(?![./]\d)', text)
+        if clock:
+            text = text[:clock.start()] + 'jam ' + text[clock.start():]
+        elif re.fullmatch(r'\d{1,2}', text):
+            text = f'jam {text}'
+    if 'jumlah tamu' in fields and not re.search(r'\b(?:orang|tamu|pax)\b', text):
+        number = r'(?:\d{1,2}|dua belas|sebelas|sepuluh|sembilan|delapan|tujuh|enam|lima|empat|tiga|dua|satu)'
+        if re.fullmatch(number, text, re.IGNORECASE) or re.search(rf'\b(?:dan|untuk)\s+({number})\s*$', text, re.IGNORECASE):
+            text += ' orang'
+    return text
+
+
+def apply_reservation_followup(prompt, message, clarification):
+    fields = reservation_clarification_fields(clarification)
+    if not fields:
+        return prompt
+    correction = reservation_clarification_correction(clarification)
+    if correction == ('jam',):
+        original_time = re.search(r'\b(?:jam|pukul)\s*(\d{1,2})(?:[.:](\d{2}))?', prompt, re.IGNORECASE)
+        period = re.fullmatch(r'\s*(pagi|siang|sore|malam)\s*', message, re.IGNORECASE)
+        if original_time:
+            prompt = re.sub(r'\b(?:jam|pukul)\s*\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|siang|sore|malam|wib)?', '', prompt, count=1, flags=re.IGNORECASE)
+            if period:
+                clock = original_time.group(1) + ('.' + original_time.group(2) if original_time.group(2) else '')
+                return f'{prompt} jam {clock} {period.group(1)}'.strip()
+    elif correction == ('jumlah tamu',):
+        prompt = re.sub(r'\b(?:\d{1,2}|dua belas|sebelas|sepuluh|sembilan|delapan|tujuh|enam|lima|empat|tiga|dua|satu)\s*(?:orang|tamu|pax)\b', '', prompt, count=1, flags=re.IGNORECASE)
+    elif correction == ('tanggal',):
+        prompt = re.sub(r'\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b|\b\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)(?:\s+20\d{2})?\b|\b(?:hari ini|besok|lusa|senin|selasa|rabu|kamis|jumat|sabtu|minggu)\b|\btanggal\s+\d{1,2}\b', '', prompt, count=1, flags=re.IGNORECASE)
+    return f'{prompt} {normalize_reservation_reply(message, fields)}'.strip()
+
+
 def reservation_followup_prompt(message, history):
-    if not isinstance(history, list) or len(history) < 2:
+    if not isinstance(history, list) or len(history) < 2 or not isinstance(history[-2], dict) or history[-2].get('role') != 'user' or not isinstance(history[-2].get('content'), str):
         return message
-    user, assistant = history[-2:]
-    if not isinstance(user, dict) or user.get('role') != 'user' or not isinstance(user.get('content'), str):
+    fields = reservation_clarification_fields(history[-1].get('content')) if isinstance(history[-1], dict) else None
+    if fields is None:
         return message
-    if not isinstance(assistant, dict) or assistant.get('role') != 'assistant' or not isinstance(assistant.get('content'), str):
+    start = len(history) - 2
+    while start >= 2 and isinstance(history[start - 1], dict) and reservation_clarification_fields(history[start - 1].get('content')) is not None:
+        start -= 2
+    if not isinstance(history[start], dict) or not isinstance(history[start].get('content'), str):
         return message
-    reply = assistant['content']
-    if reply.endswith('Tanggal berapa yang Anda inginkan?') or reply == 'Tanggal, jam, dan jumlah tamu berapa untuk reservasi?' or reply.startswith('Agar saya cek ketersediaan, mohon lengkapi '):
-        return f"{user['content']} {message}"
-    return message
+    parts = [history[start]['content']]
+    for assistant_index in range(start + 1, len(history) - 1, 2):
+        clarification, answer = history[assistant_index], history[assistant_index + 1]
+        if not isinstance(clarification, dict) or not isinstance(answer, dict) or not isinstance(answer.get('content'), str):
+            return message
+        parts = [apply_reservation_followup(' '.join(parts), answer['content'], clarification.get('content'))]
+    return apply_reservation_followup(' '.join(parts), message, history[-1].get('content'))
 
 
 async def run_conversation(message, settings, tenant_slug, internal_headers, *, history=None, reservation_context=None, audit_events=None, model_transport=None, api_transport=None, api_origin=None):
@@ -190,7 +370,8 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
     async def runner(prompt, budget):
         nonlocal reservation_action
         greeting = greeting_reply(prompt)
-        if greeting is not None:
+        pending_reservation_clarification = isinstance(history, list) and bool(history) and isinstance(history[-1], dict) and reservation_clarification_fields(history[-1].get('content')) is not None
+        if greeting is not None and not pending_reservation_clarification:
             return greeting
         if re.search(r'\b(?:lihat|cek|periksa|ubah|batalkan|pembatalan|status)\b.*\b(?:reservasi|booking)\b|\b(?:reservasi|booking)\b.*\b(?:lihat|cek|periksa|ubah|batalkan|pembatalan|status)\b', prompt, re.IGNORECASE):
             reservation_action = {'id': 'reservation-receipt', 'type': 'navigate', 'label': 'Buka receipt reservasi', 'target': '#reservasi'}

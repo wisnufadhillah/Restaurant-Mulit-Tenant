@@ -59,6 +59,8 @@ def parse_complete_reservation(message, now=None):
 
     iso_date = re.search(r'\b(20\d{2})-(\d{2})-(\d{2})\b', text)
     numeric_date = re.search(r'\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b', text)
+    named_date = re.search(r'\b(\d{1,2})\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)(?:\s+(20\d{2}))?\b', text)
+    months = {name.casefold(): index for index, name in enumerate(MONTHS_ID, start=1)}
     if iso_date:
         try:
             requested_date = date.fromisoformat(iso_date.group(0))
@@ -67,6 +69,14 @@ def parse_complete_reservation(message, now=None):
     elif numeric_date:
         try:
             requested_date = date(int(numeric_date.group(3)), int(numeric_date.group(2)), int(numeric_date.group(1)))
+        except ValueError:
+            return None
+    elif named_date:
+        year = int(named_date.group(3) or now.year)
+        try:
+            requested_date = date(year, months[named_date.group(2)], int(named_date.group(1)))
+            if not named_date.group(3) and requested_date < now.date():
+                requested_date = date(year + 1, requested_date.month, requested_date.day)
         except ValueError:
             return None
     elif re.search(r'\bhari ini\b', text):
@@ -136,6 +146,20 @@ def reservation_clarification(message):
     if missing == ['tanggal', 'jam', 'jumlah tamu']:
         return 'Tanggal, jam, dan jumlah tamu berapa untuk reservasi?'
     return f'Agar saya cek ketersediaan, mohon lengkapi {" dan ".join(missing)}.'
+
+
+def reservation_followup_prompt(message, history):
+    if not isinstance(history, list) or len(history) < 2:
+        return message
+    user, assistant = history[-2:]
+    if not isinstance(user, dict) or user.get('role') != 'user' or not isinstance(user.get('content'), str):
+        return message
+    if not isinstance(assistant, dict) or assistant.get('role') != 'assistant' or not isinstance(assistant.get('content'), str):
+        return message
+    reply = assistant['content']
+    if reply.endswith('Tanggal berapa yang Anda inginkan?') or reply == 'Tanggal, jam, dan jumlah tamu berapa untuk reservasi?' or reply.startswith('Agar saya cek ketersediaan, mohon lengkapi '):
+        return f"{user['content']} {message}"
+    return message
 
 
 async def run_conversation(message, settings, tenant_slug, internal_headers, *, history=None, reservation_context=None, audit_events=None, model_transport=None, api_transport=None, api_origin=None):
@@ -386,10 +410,11 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     profile = await read('restaurant')
                     cards.clear()
                     return today_hours_reply(profile, wants_reservation=asks_reservation(prompt))
-                clarification = None if reservation_context else reservation_clarification(prompt)
+                reservation_prompt = prompt if reservation_context else reservation_followup_prompt(prompt, history)
+                clarification = None if reservation_context else reservation_clarification(reservation_prompt)
                 if clarification:
                     return clarification
-                reservation_request = None if reservation_context else parse_complete_reservation(prompt)
+                reservation_request = None if reservation_context else parse_complete_reservation(reservation_prompt)
                 if reservation_request:
                     result = await check_availability(reservation_request['date'], reservation_request['time'], reservation_request['party_size'])
                     return reservation_availability_reply(reservation_request, result['data'])

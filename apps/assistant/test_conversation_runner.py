@@ -32,6 +32,22 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['actions'], [])
         self.assertEqual(result['cards'], [])
 
+    async def test_date_followup_completes_pending_reservation_without_model(self):
+        def forbidden(request):
+            self.fail('A date answer to a reservation clarification must use the backend directly')
+        def api(request):
+            self.assertEqual(dict(request.url.params), {'date': '2026-12-11', 'time': '20:00', 'partySize': '2'})
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': True}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        history = [
+            {'role': 'user', 'content': 'saya mau reservasi di jam 20.00 buat 2 orang'},
+            {'role': 'assistant', 'content': 'Jam 20.00 untuk 2 orang. Tanggal berapa yang Anda inginkan?'},
+        ]
+        result = await run_conversation('Jumat 11 Desember 2026', SETTINGS, 'demo-padang', HEADERS,
+            history=history, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['attempted_requests'], 0)
+        self.assertEqual(result['actions'][0], {'id': 'reservation-details', 'type': 'reservation', 'label': 'Lanjutkan reservasi', 'target': '#reservasi', 'date': '2026-12-11', 'time': '20:00', 'partySize': 2})
+        self.assertTrue(result['cards'][0]['data']['available'])
+
     async def test_reservation_without_details_asks_for_date_time_and_party_size(self):
         def forbidden(request):
             self.fail('An empty reservation request should be clarified without model or API')

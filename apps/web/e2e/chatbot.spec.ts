@@ -14,18 +14,18 @@ async function session(page: Page) {
 }
 async function open(page: Page) {
   await page.goto('/');
-  const trigger = page.getByRole('button', { name: 'Tanya restoran', exact: true });
+  const trigger = page.getByRole('button', { name: 'Chat AI', exact: true });
   await trigger.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Kirim', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Kirim', exact: true })).toBeDisabled();
 }
 
 test('keyboard actions stay local, invalid actions disappear and mobile does not overflow', async ({ page }) => {
   await session(page);
   await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     input: 'Menu?', message: 'Rendang Rp35.000.', cards: [], actions: [
-      { id: 'menu', type: 'navigate', target: '#menu', label: 'Lihat menu lengkap' },
+      { id: 'reservation', type: 'navigate', target: '#reservasi', label: 'Buka form reservasi' },
       { id: 'hours', type: 'prompt', message: 'Jam buka hari ini kapan?', label: 'Tanya jam buka' },
       { id: 'external', type: 'navigate', target: 'https://example.com', label: 'Unsafe external' },
       { id: 'write', type: 'prompt', message: 'Batalkan semua booking', label: 'Unsafe write' },
@@ -34,23 +34,22 @@ test('keyboard actions stay local, invalid actions disappear and mobile does not
   await open(page);
   await page.getByLabel('Pesan untuk asisten').fill('Menu?');
   await page.getByLabel('Pesan untuk asisten').press('Enter');
-  const prompt = page.getByRole('button', { name: 'Tanya jam buka', exact: true });
-  await expect(prompt).toBeVisible();
+  const action = page.getByRole('button', { name: 'Buka form reservasi', exact: true });
+  await expect(action).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tanya jam buka', exact: true })).toHaveCount(0);
   await expect(page.getByText('Unsafe external')).toHaveCount(0);
   await expect(page.getByText('Unsafe write')).toHaveCount(0);
-  await prompt.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByLabel('Pesan untuk asisten')).toHaveValue('Jam buka hari ini kapan?');
-  await expect(page.getByLabel('Pesan untuk asisten')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const bounds = await page.getByRole('dialog').boundingBox();
   expect(bounds).not.toBeNull();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
   await capture(page, 'chat-actions');
-  await page.getByRole('button', { name: 'Lihat menu lengkap' }).click();
+  await action.focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).not.toBeVisible();
-  await expect(page.getByRole('button', { name: 'Tanya restoran', exact: true })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Meja untuk cerita berikutnya.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Chat AI', exact: true })).toBeFocused();
   expect(new URL(page.url()).hostname).toBe('127.0.0.1');
 });
 
@@ -71,13 +70,13 @@ test('pending request blocks duplicate send and Escape returns focus', async ({ 
   await expect(page.getByLabel('Pesan untuk asisten')).toBeDisabled();
   expect(requests).toBe(1);
   release();
-  await expect(page.getByRole('button', { name: 'Kirim', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Kirim', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).not.toBeVisible();
-  await expect(page.getByRole('button', { name: 'Tanya restoran', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Chat AI', exact: true })).toBeFocused();
 });
 
-test('order proposal shows API-priced subtotal before local draft is added', async ({ page }) => {
+test('chat refuses food-order actions', async ({ page }) => {
   await session(page);
   let orderRequests = 0;
   await page.route('**/chat/orders', route => { orderRequests++; return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
@@ -89,12 +88,12 @@ test('order proposal shows API-priced subtotal before local draft is added', asy
   await open(page);
   await page.getByLabel('Pesan untuk asisten').fill('Kalau dua porsi Rendang berapa?');
   await page.getByLabel('Pesan untuk asisten').press('Enter');
-  await expect(page.getByRole('button', { name: /Tambah Rendang sapi ke pesanan/ })).toContainText(/2 × Rp\s?35\.000 = Rp\s?70\.000/);
-  await expect(page.getByRole('button', { name: /Tambah Rendang sapi ke pesanan/ })).toContainText('Draft saja');
+  await expect(page.getByText('Saya siapkan 2 porsi Rendang sapi.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Tambah Rendang sapi ke pesanan/ })).toHaveCount(0);
   expect(orderRequests).toBe(0);
 });
 
-test('multi-item proposal can be reviewed in the local draft without creating an order', async ({ page }) => {
+test('chat drops untrusted food-order actions', async ({ page }) => {
   await session(page);
   let orderRequests = 0;
   await page.route('**/chat/orders', route => { orderRequests++; return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
@@ -113,14 +112,7 @@ test('multi-item proposal can be reviewed in the local draft without creating an
   await open(page);
   await page.getByLabel('Pesan untuk asisten').fill('Siapkan 2 porsi Rendang sapi dan 1 porsi Dendeng balado');
   await page.getByLabel('Pesan untuk asisten').press('Enter');
-  const rendang = page.getByRole('button', { name: /Tambah Rendang sapi ke pesanan/ });
-  const dendeng = page.getByRole('button', { name: /Tambah Dendeng balado ke pesanan/ });
-  await expect(rendang).toContainText(/2 × Rp\s?35\.000 = Rp\s?70\.000/);
-  await expect(dendeng).toContainText(/1 × Rp\s?38\.000 = Rp\s?38\.000/);
-  await rendang.click();
-  await dendeng.click();
-  await expect(page.getByText('Pilihan pesanan · 2 item')).toBeVisible();
-  await expect(page.locator('.sela-order-heading')).toContainText(/Rp\s?108\.000/);
+  await expect(page.getByRole('button', { name: /Tambah .* ke pesanan/ })).toHaveCount(0);
   expect(orderRequests).toBe(0);
 });
 
@@ -136,29 +128,36 @@ test('availability action prefills only non-private reservation details', async 
   await page.getByLabel('Pesan untuk asisten').fill('Reservasi 4 orang besok jam 19.00');
   await page.getByLabel('Pesan untuk asisten').press('Enter');
   await page.getByRole('button', { name: 'Lanjutkan reservasi', exact: true }).click();
-  await expect(page.getByRole('dialog')).not.toBeVisible();
-  await expect(page.getByLabel('Tanggal (WIB)')).toHaveValue('2026-11-11');
-  await expect(page.getByLabel('Jam (WIB)')).toHaveValue('19:00');
-  await expect(page.getByLabel('Jumlah tamu')).toHaveValue('4');
-  await expect(page.getByLabel('Nama', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('Nomor telepon')).toHaveValue('');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog').getByLabel('Tanggal (WIB)')).toHaveValue('2026-11-11');
+  await expect(page.getByRole('dialog').getByLabel('Jam (WIB)')).toHaveValue('19:00');
+  await expect(page.getByRole('dialog').getByLabel('Jumlah tamu')).toHaveValue('4');
+  const details = page.getByRole('group', { name: 'Detail kunjungan' });
+  await expect(details.getByLabel('Nama')).toHaveValue('');
+  await expect(details.getByLabel('Nomor telepon')).toHaveValue('');
 });
 
 test('expired session preserves draft and new session recovers', async ({ page }) => {
   await session(page);
-  await page.route('**/chat/messages', route => route.fulfill({ status: 403, contentType: 'application/json', body: '{}' }));
+  let requests = 0;
+  await page.route('**/chat/messages', route => {
+    requests++;
+    return requests === 1
+      ? route.fulfill({ status: 403, contentType: 'application/json', body: '{}' })
+      : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Sesi baru berhasil digunakan.', cards: [], actions: [] }) });
+  });
   await open(page);
   await page.getByLabel('Pesan untuk asisten').fill('Menu sintetis?');
   await page.getByLabel('Pesan untuk asisten').press('Enter');
-  await expect(page.getByRole('button', { name: 'Mulai sesi baru' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Gagal mendapatkan respons dari asisten.' })).toBeVisible();
   await expect(page.getByLabel('Pesan untuk asisten')).toHaveValue('Menu sintetis?');
   await capture(page, 'chat-session-expired');
-  await page.getByRole('button', { name: 'Mulai sesi baru' }).click();
-  await expect(page.getByRole('button', { name: 'Kirim', exact: true })).toBeEnabled();
-  await expect(page.getByLabel('Pesan untuk asisten')).toHaveValue('');
+  await page.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(page.getByText('Sesi baru berhasil digunakan.', { exact: true })).toBeVisible();
+  expect(requests).toBe(2);
 });
 
-test('chat history survives refresh and menu utama returns local shortcuts', async ({ page }) => {
+test('chat history survives refresh and user can send a follow-up', async ({ page }) => {
   await session(page);
   await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ input: 'Menu?', message: 'Berikut menu restoran.', cards: [], actions: [] }) }));
   await open(page);
@@ -170,8 +169,7 @@ test('chat history survives refresh and menu utama returns local shortcuts', asy
   await expect(page.getByText('Berikut menu restoran.', { exact: true })).toBeVisible();
   await page.getByLabel('Pesan untuk asisten').fill('menu utama');
   await page.getByLabel('Pesan untuk asisten').press('Enter');
-  await expect(page.getByText('Menu utama: pilih Menu, Info restoran, atau Jam buka di bawah.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Menu utama', exact: true })).toBeVisible();
+  await expect(page.getByText('Berikut menu restoran.', { exact: true })).toHaveCount(2);
 });
 
 test('AI outage leaves private reservation form usable', async ({ page }) => {

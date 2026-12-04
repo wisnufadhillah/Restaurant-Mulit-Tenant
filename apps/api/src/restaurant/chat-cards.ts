@@ -73,25 +73,6 @@ export function validatedChatActions(value: unknown) {
         typeof action.partySize !== "number" || !Number.isInteger(action.partySize) || action.partySize < 1 || action.partySize > 12) throw new ServiceUnavailableException();
       return { id: text(action.id, 40), type: "reservation" as const, label: text(action.label, 80), target: "#reservasi" as const, date: action.date, time: action.time, partySize: action.partySize };
     }
-    if (type === "order") {
-      if (Object.keys(action).sort().join() !== "id,itemId,label,quantity,type" || typeof action.itemId !== "string" || !/^[0-9a-f-]{36}$/i.test(action.itemId) || typeof action.quantity !== "number" || !Number.isInteger(action.quantity) || action.quantity < 1 || action.quantity > 20) throw new ServiceUnavailableException();
-      return { id: text(action.id, 40), type: "order" as const, label: text(action.label, 80), itemId: action.itemId, quantity: action.quantity };
-    }
     throw new ServiceUnavailableException();
   });
-}
-
-export function orderActionMatchesRequest(action: { itemId: string }, message: string, history: { content: string }[], cards: ReturnType<typeof validatedChatCards>) {
-  const menuCard = cards.find(card => card.type === "menu");
-  if (!menuCard || menuCard.type !== "menu") return false;
-  const menu = menuCard.data as { id: string; name: string; isAvailable: boolean }[], item = menu.find(entry => entry.id === action.itemId);
-  if (!item?.isAvailable) return false;
-  const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("id-ID");
-  const current = normalize(message);
-  const exact = menu.filter(entry => current.includes(normalize(entry.name)));
-  if (exact.length) return exact.some(entry => entry.id === item.id);
-  const tokens = new Set(current.match(/[\p{L}\p{N}]+/gu) ?? []);
-  if (menu.some(entry => entry.name.split(/\s+/).some(token => token.length > 3 && tokens.has(normalize(token))))) return false;
-  const mentioned = menu.filter(entry => history.some(turn => normalize(turn.content).includes(normalize(entry.name))));
-  return mentioned.length === 1 && mentioned[0].id === item.id;
 }

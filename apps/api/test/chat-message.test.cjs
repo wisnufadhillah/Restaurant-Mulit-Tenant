@@ -88,8 +88,26 @@ test('assistant outage answers menu prices without creating an order proposal', 
     assert.match(one.message, /Rp35\.000/);
     assert.equal(one.actions.some(action => action.type === 'order'), false);
     const order = await controller.send({ message: 'Saya mau pesan 2 porsi Rendang sapi' }, request, response);
-    assert.equal(order.actions.find(action => action.type === 'order')?.quantity, 2);
-    assert.match(order.message, /belum dibuat/i);
+    assert.match(order.message, /Pesanan makanan tidak diproses lewat chatbot/);
+    assert.deepEqual(order.actions, []);
+    assert.deepEqual(order.cards, []);
+  } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
+});
+
+test('food order requests are kept out of assistant and order actions', async () => {
+  const old = process.env.INTERNAL_CONTEXT_SECRET;
+  process.env.INTERNAL_CONTEXT_SECRET = randomBytes(32).toString('base64url');
+  try {
+    const sessions = new ChatSessionsService(), session = await sessions.create('demo-padang');
+    const request = { headers: { origin: 'http://127.0.0.1:3000', cookie: `restaurant_chat=${session.token}` }, socket: {} }, response = { setHeader() {} };
+    let assistantCalls = 0, menuCalls = 0;
+    const controller = new ChatMessageController(sessions, { async send() { assistantCalls++; throw new Error('Must not reach assistant'); } }, { publicList: async () => { menuCalls++; throw new Error('Must not read menu'); } });
+    const result = await controller.send({ message: 'Saya mau pesan 2 porsi Rendang sapi' }, request, response);
+    assert.match(result.message, /Pesanan makanan tidak diproses lewat chatbot/);
+    assert.deepEqual(result.actions, []);
+    assert.deepEqual(result.cards, []);
+    assert.equal(assistantCalls, 0);
+    assert.equal(menuCalls, 0);
   } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
 });
 

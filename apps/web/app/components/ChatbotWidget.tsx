@@ -228,7 +228,7 @@ export default function ChatbotWidget() {
           {messages.length === 0 && (
             <div className="sela-chat-bubble sela-chat-assistant sela-chat-welcome">
               <p className="sela-chat-welcome-kicker">AI Chatbot</p>
-              <p>Tanyakan apa saja. Semua balasan diproses langsung oleh API model.</p>
+              <p>Tanyakan informasi restoran atau reservasi. Jangan kirim data kontak melalui chat.</p>
             </div>
           )}
 
@@ -261,9 +261,8 @@ export default function ChatbotWidget() {
         </div>
 
         {reservationAction && <ChatReservationForm key={`${reservationAction.date}-${reservationAction.time}-${reservationAction.partySize}`} action={reservationAction} onClose={close} />}
-        {showManualFallback && <p role="status">Chat sedang kesulitan membantu reservasi. <a href="#reservasi" onClick={close}>Isi form manual</a></p>}
-
         <footer className="sela-chat-footer">
+          {showManualFallback && <p className="sela-chat-fallback" role="status">Chat sedang kesulitan membantu reservasi. <a href="#reservasi" onClick={close}>Isi form manual</a></p>}
           <p className="sela-chat-error" role="status">
             {error}
           </p>

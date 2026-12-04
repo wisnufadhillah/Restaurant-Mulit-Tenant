@@ -61,6 +61,8 @@ test('local PostgreSQL reservation HTTP isolates tenants and serializes fifty fi
     assert.equal(await db.reservation.count({ where: { tenantId: tenantIds[0], status: 'confirmed' } }), 1);
     assert.equal(await db.reservationEvent.count({ where: { tenantId: tenantIds[0], toStatus: 'confirmed' } }), 1);
     const winner = results.find(r => r.status === 200);
+    const webBooking = await db.reservation.findFirst({ where: { tenantId: tenantIds[0], status: 'confirmed' } });
+    assert.equal(webBooking.source, 'web');
     const { attempt } = winner;
     // Replay after success; this does not simulate a network response lost after commit.
     const replay = await send(slugs[0], '', { reservation, nonce: attempt.nonce }, attempt.cookie, attempt.key);

@@ -67,7 +67,7 @@ export class ReservationService {
     const hash = this.token(token);
     return this.safe(() => this.repository.revokeManagement(slug, hash));
   }
-  create(slug: string, token: string | undefined, input: unknown, key: unknown) {
+  create(slug: string, token: string | undefined, input: unknown, key: unknown, source: "web" | "chatbot") {
     this.limit(token);
     this.slug(slug);
     const tokenHash = this.token(token);
@@ -76,6 +76,6 @@ export class ReservationService {
     if (Object.keys(envelope).sort().join() !== "nonce,reservation") throw new BadRequestException();
     const body = reservationInput(envelope.reservation);
     const nonceHash = this.token(typeof envelope.nonce === "string" ? envelope.nonce : undefined);
-    return this.safe(() => this.repository.create(slug, tokenHash, body, nonceHash, key));
+    return this.safe(() => this.repository.create(slug, tokenHash, body, nonceHash, key, source));
   }
 }

@@ -356,7 +356,6 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
     knowledge_reads = []
     created_reservation = None
     reservation_action = None
-    availability_checks = 0
 
     def audit(tool, phase, *, arguments=None, result=None, category=None):
         if audit_events is not None:
@@ -455,7 +454,6 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                         audit('search_knowledge', 'failed', category='tool_error')
                         raise
                 async def check_availability(date: str, time: str, party_size: int) -> dict:
-                    nonlocal reservation_action, availability_checks
                     """Check live table availability without holding or booking a table."""
                     if not isinstance(date, str) or not __import__('re').fullmatch(r'\d{4}-\d{2}-\d{2}', date):
                         raise ValueError('Invalid date')
@@ -463,15 +461,10 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                         raise ValueError('Invalid time')
                     if type(party_size) is not int or not 1 <= party_size <= 12:
                         raise ValueError('Invalid party size')
-                    availability_checks += 1
-                    if availability_checks > 1:
-                        reservation_action = None
                     args = {'date': date, 'time': time, 'party_size': party_size}
                     audit('check_availability', 'started', arguments=args)
                     try:
                         result = await read('availability', {'date': date, 'time': time, 'partySize': str(party_size)})
-                        if availability_checks == 1 and result['data']['available']:
-                            reservation_action = {'id': 'reservation-details', 'type': 'reservation', 'label': 'Lanjutkan reservasi', 'target': '#reservasi', 'date': date, 'time': time, 'partySize': party_size}
                         audit('check_availability', 'finished', result={'available': result['data']['available'], 'held': False})
                         return result
                     except Exception:
@@ -526,6 +519,8 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                 reservation_request = None if reservation_context else parse_complete_reservation(reservation_prompt)
                 if reservation_request:
                     result = await check_availability(reservation_request['date'], reservation_request['time'], reservation_request['party_size'])
+                    if result['data']['available']:
+                        reservation_action = {'id': 'reservation-details', 'type': 'reservation', 'label': 'Lanjutkan reservasi', 'target': '#reservasi', 'date': reservation_request['date'], 'time': reservation_request['time'], 'partySize': reservation_request['party_size']}
                     return reservation_availability_reply(reservation_request, result['data'])
                 tool_registry = {
                     'get_restaurant_info': get_restaurant_info,
@@ -535,6 +530,8 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                 }
                 if reservation_context:
                     tool_registry['create_reservation'] = create_reservation
+                    await create_reservation(reservation_context['date'], reservation_context['time'], reservation_context['partySize'])
+                    return 'Reservasi berhasil dibuat dan akses privat tersedia pada browser ini.'
                 # TODO(llm-wrapper): cross-provider fallback still needs compatible tool/function-calling adapters; this path currently rotates OpenRouter keys only.
                 agent = Agent(model=OpenRouter(id=checked.model_id, api_key=checked.api_key, max_tokens=512, timeout=10, max_retries=0, retries=0, http_client=model_client), tools=list(tool_registry.values()), tool_call_limit=3, retries=0, telemetry=False, debug_mode=False, add_history_to_context=False, instructions=[
                     'Jawab langsung pertanyaan customer secara natural dengan 1–3 kalimat, memakai fakta sumber yang tersedia. Jangan menjawab dengan template Berikut cuplikan sumber atau menyuruh membuka kartu sebagai pengganti jawaban. Ringkas dan parafrase sumber tanpa mengubah makna; sumber ditampilkan aplikasi terpisah. Untuk pertanyaan campuran, ambil menu/profil lewat tool lalu jawab bagian yang didukung, sebut bagian yang belum diketahui. Jangan menambahkan fasilitas/kebijakan yang tidak ada pada sumber. Contoh jika sumber mengatakan retry sama: Kalau respons konfirmasi terputus, coba pulihkan percobaan yang sama tanpa mengganti detail. Jangan langsung membuat booking baru karena sebelumnya mungkin sudah tersimpan.',

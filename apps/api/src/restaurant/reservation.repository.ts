@@ -43,6 +43,7 @@ export class ReservationRepository implements OnModuleDestroy {
     const scope = { tenantId, outletId: outlet.id };
     const weeklyHours = await tx.weeklyHours.findMany({ where: { ...scope, weekday: window.weekday } });
     const specialHours = await tx.specialHours.findMany({ where: { ...scope, date: new Date(`${body.date}T00:00:00Z`) } });
+    if (weeklyHours.length === 0 && specialHours.length === 0) throw reservationConflict("tenant_not_ready");
     const tables = await tx.diningTable.findMany({ where: { ...scope, isActive: true }, select: { id: true, capacity: true, isActive: true } });
     const reservations = await tx.reservation.findMany({ where: { ...scope, status: "confirmed", startAt: { lt: window.endAt }, endAt: { gt: window.startAt } }, select: { tableId: true, startAt: true, endAt: true, status: true } });
     const result = calculateAvailability(input, { policy: outlet, weeklyHours, specialHours: specialHours.map(row => ({ ...row, date: row.date.toISOString().slice(0, 10) })), tables, reservations }, now);
@@ -80,7 +81,7 @@ export class ReservationRepository implements OnModuleDestroy {
     }, OPTIONS);
   }
 
-  create(slug: string, tokenHash: string, body: ReservationInput, nonceHash: string, idempotencyKey: string) {
+  create(slug: string, tokenHash: string, body: ReservationInput, nonceHash: string, idempotencyKey: string, source: "web" | "chatbot") {
     return this.db.$transaction(async tx => {
       const tenantId = await this.scope(tx, slug);
       const now = new Date();
@@ -106,7 +107,7 @@ export class ReservationRepository implements OnModuleDestroy {
         referenceCode: randomUUID(), managementTokenHash: hashSessionToken(createSessionToken()),
         managementExpiresAt: new Date(new Date(available.endAt).getTime() + 24 * 60 * 60_000),
         guestName: body.guestName, guestPhone: body.guestPhone, partySize: body.partySize,
-        startAt: new Date(available.startAt), endAt: new Date(available.endAt), status: "confirmed", source: "web", idempotencyKey, requestHash: hash,
+        startAt: new Date(available.startAt), endAt: new Date(available.endAt), status: "confirmed", source, idempotencyKey, requestHash: hash,
       } });
       await tx.reservationEvent.create({ data: { tenantId, reservationId: reservation.id, fromStatus: null, toStatus: "confirmed", actorType: "customer" } });
       const consumed = await tx.reservationConfirmation.updateMany({ where: { id: confirmation.id, tenantId, creatorSessionId: owner.id, consumedAt: null, invalidatedAt: null, expiresAt: { gt: commitTime } }, data: { consumedAt: commitTime, reservationId: reservation.id } });

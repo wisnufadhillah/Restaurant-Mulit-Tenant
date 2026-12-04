@@ -68,6 +68,7 @@ test("chat shows manual form after two consecutive assistant failures", async ({
 
 test("a new reservation request removes the previous slot action", async ({ page }) => {
   let calls = 0;
+  const confirmations: Record<string, unknown>[] = [];
   const actions = [
     { id: "old-slot", type: "reservation", label: "Lanjutkan reservasi", target: "#reservasi", date: "2026-12-04", time: "14:30", partySize: 1 },
     { id: "current-slot", type: "reservation", label: "Lanjutkan reservasi", target: "#reservasi", date: "2026-12-04", time: "13:30", partySize: 4 },
@@ -76,6 +77,16 @@ test("a new reservation request removes the previous slot action", async ({ page
   await page.route("**/chat/messages", route => {
     const action = actions[calls++];
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ok", message: "Slot tersedia.", actions: [action] }) });
+  });
+  await page.route("**/reservation/*", route => {
+    const action = new URL(route.request().url()).pathname.split("/").pop();
+    if (action === "session") return route.fulfill({ status: 200, headers: { "set-cookie": "restaurant_reservation_demo-padang=fixture; Path=/; HttpOnly; SameSite=Strict" }, contentType: "application/json", body: JSON.stringify({ data: {} }) });
+    if (action === "confirmations") {
+      const body = route.request().postDataJSON();
+      confirmations.push(body);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { nonce: "fixture-nonce", summary: { ...body, startAt: "2026-12-04T06:30:00.000Z", endAt: "2026-12-04T08:00:00.000Z", timezone: "Asia/Jakarta", held: false } } }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Chat AI", exact: true }).click();
@@ -90,4 +101,10 @@ test("a new reservation request removes the previous slot action", async ({ page
   await expect(dialog.getByLabel("Tanggal (WIB)")).toHaveValue("2026-12-04");
   await expect(dialog.getByLabel("Jam (WIB)")).toHaveValue("13:30");
   await expect(dialog.getByLabel("Jumlah tamu")).toHaveValue("4");
+  await dialog.getByLabel("Nama").fill("Tamu Sintetis");
+  await dialog.getByLabel("Nomor telepon").fill("081234567890");
+  await dialog.getByRole("button", { name: "Periksa meja dan ringkasan", exact: true }).click();
+  await expect(dialog.getByText("Periksa reservasi", { exact: true })).toBeVisible();
+  expect(confirmations).toHaveLength(1);
+  expect(confirmations[0]).toMatchObject({ date: actions[1].date, time: actions[1].time, partySize: actions[1].partySize });
 });

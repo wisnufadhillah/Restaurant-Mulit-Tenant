@@ -107,6 +107,6 @@ export class ReservationController {
   @HttpCode(200)
   async create(@Param("slug") slug: string, @Body() body: unknown, @Req() request: StaffRequest, @Res({ passthrough: true }) response: StaffResponse) {
     const token = this.prepare(slug, request, response);
-    return { data: await this.reservations.create(slug, token, body, request.headers["idempotency-key"]) };
+    return { data: await this.reservations.create(slug, token, body, request.headers["idempotency-key"], "web") };
   }
 }

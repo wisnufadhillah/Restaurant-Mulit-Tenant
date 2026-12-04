@@ -2,6 +2,7 @@ import { ConflictException } from "@nestjs/common";
 
 const conflicts: Record<string, [string, string]> = {
   hours_unconfigured: ["HOURS_UNCONFIGURED", "Jam operasional restoran belum dikonfigurasi. Silakan hubungi restoran untuk memilih waktu."],
+  tenant_not_ready: ["TENANT_NOT_READY", "Restoran belum dikonfigurasi untuk hari ini."],
   closed: ["OUTSIDE_OPERATING_HOURS", "Restoran tutup pada tanggal tersebut. Pilih tanggal lain."],
   outside_hours: ["OUTSIDE_OPERATING_HOURS", "Waktu kunjungan berada di luar jam operasional. Pilih jam yang tercantum pada halaman restoran."],
   no_table: ["SLOT_UNAVAILABLE", "Meja untuk jumlah tamu tersebut tidak tersedia pada waktu itu. Coba waktu lain."],

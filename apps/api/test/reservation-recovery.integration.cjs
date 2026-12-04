@@ -73,7 +73,7 @@ test('local recovery serializes both create orders, retries lost responses and i
     const proposal = await repo.confirmation(a.slug, a.hash, body);
     const key = randomUUID();
     const createFirst = await race(db,
-      r => r.create(a.slug, a.hash, body, hashSessionToken(proposal.nonce), key),
+      r => r.create(a.slug, a.hash, body, hashSessionToken(proposal.nonce), key, 'web'),
       r => r.recovery(a.slug, a.hash, key));
     assert.equal(createFirst[0].status, 'fulfilled');
     assert.equal(createFirst[1].status, 'fulfilled');
@@ -90,13 +90,13 @@ test('local recovery serializes both create orders, retries lost responses and i
     const pendingHash = hashSessionToken(pending.nonce), pendingKey = randomUUID();
     const recoveryFirst = await race(db,
       r => r.recovery(a.slug, a.hash, pendingKey),
-      r => r.create(a.slug, a.hash, later, pendingHash, pendingKey));
+      r => r.create(a.slug, a.hash, later, pendingHash, pendingKey, 'web'));
     assert.equal(recoveryFirst[0].status, 'fulfilled');
     assert.deepEqual(recoveryFirst[0].value, { outcome: 'not_created' });
     assert.equal(recoveryFirst[1].status, 'rejected');
     assert.equal(recoveryFirst[1].reason.getStatus(), 409);
     assert.equal(await db.reservation.count({ where: { tenantId: a.tenantId, idempotencyKey: pendingKey } }), 0);
-    await assert.rejects(repo.create(a.slug, a.hash, later, pendingHash, pendingKey), e => e.getStatus() === 409);
+    await assert.rejects(repo.create(a.slug, a.hash, later, pendingHash, pendingKey, 'web'), e => e.getStatus() === 409);
     for (const draft of [foreignDraft, siblingDraft]) {
       assert.equal((await db.reservationConfirmation.findUniqueOrThrow({ where: { nonceHash: hashSessionToken(draft.nonce) } })).invalidatedAt, null);
     }
@@ -104,7 +104,7 @@ test('local recovery serializes both create orders, retries lost responses and i
 
     const fresh = await repo.confirmation(a.slug, a.hash, later);
     const freshKey = randomUUID();
-    const freshReceipt = await repo.create(a.slug, a.hash, later, hashSessionToken(fresh.nonce), freshKey);
+    const freshReceipt = await repo.create(a.slug, a.hash, later, hashSessionToken(fresh.nonce), freshKey, 'web');
     assert.equal(freshReceipt.status, 'confirmed');
     assert.equal(await db.reservation.count({ where: { tenantId: a.tenantId } }), 2);
 
@@ -127,7 +127,7 @@ test('local recovery serializes both create orders, retries lost responses and i
     assert.deepEqual(observed.result, { outcome: 'not_created' });
     const repeated = await Promise.all([repo.recovery(a.slug, a.hash, lostKey), repo.recovery(a.slug, a.hash, lostKey)]);
     assert.ok(repeated.every(value => value.outcome === 'not_created'));
-    await assert.rejects(repo.create(a.slug, a.hash, lostBody, hashSessionToken(lostDraft.nonce), lostKey), e => e.getStatus() === 409);
+    await assert.rejects(repo.create(a.slug, a.hash, lostBody, hashSessionToken(lostDraft.nonce), lostKey, 'web'), e => e.getStatus() === 409);
     assert.equal(await db.reservation.count({ where: { tenantId: a.tenantId } }), 2);
     assert.equal(await db.reservationEvent.count({ where: { tenantId: a.tenantId } }), 2);
     assert.equal(await db.reservation.count({ where: { tenantId: other.tenantId } }), 0);

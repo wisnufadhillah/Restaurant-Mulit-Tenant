@@ -24,7 +24,7 @@ test('reservation tool requires signed active chat context and creates only its 
     const result = await controller.createReservation('demo-padang', { idempotencyKey: 'attempt-key-12345678', creatorToken: 'C'.repeat(43), nonce: 'N'.repeat(43), reservation }, headers.service, headers.context, headers.session, { setHeader() {} });
     assert.equal(result.data.status, 'confirmed');
     assert.equal(calls.find(call => call[0] === 'active')[1], sessionId);
-    assert.deepEqual(calls.find(call => call[0] === 'create').slice(1), ['demo-padang', 'C'.repeat(43), { reservation, nonce: 'N'.repeat(43) }, 'attempt-key-12345678']);
+    assert.deepEqual(calls.find(call => call[0] === 'create').slice(1), ['demo-padang', 'C'.repeat(43), { reservation, nonce: 'N'.repeat(43) }, 'attempt-key-12345678', 'chatbot']);
     assert.equal(result.creatorToken, 'C'.repeat(43));
     assert.equal(result.managementToken, 'M'.repeat(43));
     await assert.rejects(controller.createReservation('demo-padang', { reservation }, headers.service, headers.context, headers.session, { setHeader() {} }));

@@ -48,7 +48,7 @@ export class InternalToolsController {
     if (typeof body.idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(body.idempotencyKey) || typeof body.creatorToken !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.creatorToken) || typeof body.nonce !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.nonce)) throw new ForbiddenException();
     await this.reservations.session(slug, body.creatorToken);
     const creatorToken = body.creatorToken;
-    const receipt = await this.reservations.create(slug, creatorToken, { reservation: body.reservation, nonce: body.nonce }, body.idempotencyKey);
+    const receipt = await this.reservations.create(slug, creatorToken, { reservation: body.reservation, nonce: body.nonce }, body.idempotencyKey, "chatbot");
     const management = await this.reservations.managementSession(slug, creatorToken, body.idempotencyKey);
     if (!management.token) throw new ForbiddenException();
     return { data: receipt, creatorToken, managementToken: management.token, idempotencyKey: body.idempotencyKey };

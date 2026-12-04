@@ -5,6 +5,8 @@ import re
 def hours_question(message: str) -> bool:
     """Only bypass the model when the entire question has supported vocabulary."""
     text = message.casefold()
+    if re.fullmatch(r'\s*(?:info(?:rmasi)?\s+)?(?:jam\s+)?buka\s*[?.!]*\s*', text):
+        return True
     if re.search(r'\b(besok|lusa|senin|selasa|rabu|kamis|jumat|sabtu|minggu|tanggal|kemarin|sekarang)\b|\d', text):
         return False
     if not re.search(r'\b(?:jam|pukul)\b', text) or not re.search(r'\b(?:buka|tutup|operasional)\b', text):

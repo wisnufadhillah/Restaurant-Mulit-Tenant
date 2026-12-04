@@ -4,7 +4,7 @@ from opening_hours_reply import hours_question, today_hours_reply, reservation_f
 
 class OpeningHoursReplyTest(unittest.TestCase):
     def test_supported_questions_and_mixed_reservation(self):
-        for message in ['Restoran buka jam berapa?', 'halo. info restaurant buka jam berapa ya, soalnya aku mau reservasi tempat', 'Hari ini tutup pukul berapa?']:
+        for message in ['Restoran buka jam berapa?', 'halo. info restaurant buka jam berapa ya, soalnya aku mau reservasi tempat', 'Hari ini tutup pukul berapa?', 'info buka']:
             self.assertTrue(hours_question(message), message)
         for message in ['Besok buka jam berapa?', 'Senin buka jam berapa?', 'Buka jam berapa tanggal 5?', 'Jam buka dan menu apa saja?', 'Jam buka dan parkirnya?', 'Buka sekarang?', 'Halo']:
             self.assertFalse(hours_question(message), message)

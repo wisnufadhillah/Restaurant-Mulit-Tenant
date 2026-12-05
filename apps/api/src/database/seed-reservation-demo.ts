@@ -17,8 +17,7 @@ async function seedReservationDemo() {
 
     await db.$transaction(async tx => {
       for (let weekday = 0; weekday < 7; weekday++) {
-        const open = weekday === 2 || weekday === 5;
-        const hours = { openMinute: open ? 600 : null, closeMinute: open ? 1320 : null };
+        const hours = { openMinute: 600, closeMinute: 1320 };
         await tx.weeklyHours.upsert({
           where: { tenantId_outletId_weekday: { tenantId: tenant.id, outletId, weekday } },
           create: { tenantId: tenant.id, outletId, weekday, ...hours },
@@ -26,10 +25,9 @@ async function seedReservationDemo() {
         });
       }
 
-      for (const capacity of [2, 4]) {
-        const existing = await tx.diningTable.findFirst({ where: { tenantId: tenant.id, outletId, isActive: true, capacity }, select: { id: true } });
-        if (existing) continue;
-        const name = `Demo fixture ${capacity} orang`;
+      await tx.diningTable.updateMany({ where: { tenantId: tenant.id, outletId, name: 'Demo fixture 2 orang' }, data: { name: 'Meja A1' } });
+      await tx.diningTable.updateMany({ where: { tenantId: tenant.id, outletId, name: 'codex-e2e-reservation-capacity-4' }, data: { name: 'Meja B1' } });
+      for (const [name, capacity] of [['Meja A1', 2], ['Meja A2', 2], ['Meja B1', 4], ['Meja B2', 4], ['Meja C1', 6]] as const) {
         await tx.diningTable.upsert({
           where: { tenantId_outletId_name: { tenantId: tenant.id, outletId, name } },
           create: { tenantId: tenant.id, outletId, name, capacity, isActive: true },
@@ -37,7 +35,7 @@ async function seedReservationDemo() {
         });
       }
     });
-    console.info("Local demo reservation fixture ensured: Tuesday and Friday 10:00–22:00 WIB; other weekdays explicitly closed; active tables for 2 and 4 guests.");
+    console.info("Local demo reservation fixture ensured: daily 10:00–22:00 WIB; tables A1/A2 (2), B1/B2 (4), C1 (6).");
   } finally {
     await db.$disconnect();
   }

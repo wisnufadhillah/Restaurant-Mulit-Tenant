@@ -40,7 +40,7 @@ test('local reservations roll back audit failure, preserve configuration and rec
         return Reflect.get(target, property);
       },
     })), options) };
-    await assert.rejects(faulty.create(slug, tokenHash, input, nonceHash, key), { message: 'Synthetic audit failure' });
+    await assert.rejects(faulty.create(slug, tokenHash, input, nonceHash, key, 'web'), { message: 'Synthetic audit failure' });
     assert.equal(auditFaultReached, true);
     assert.equal(await db.reservation.count({ where: { tenantId } }), 0);
     assert.equal(await db.reservationEvent.count({ where: { tenantId } }), 0);
@@ -54,7 +54,7 @@ test('local reservations roll back audit failure, preserve configuration and rec
     let serverError;
     server = http.createServer(async (request, response) => {
       try {
-        await repo.create(slug, tokenHash, input, nonceHash, key);
+        await repo.create(slug, tokenHash, input, nonceHash, key, 'web');
         committed();
         request.socket.destroy();
       } catch (error) { serverError = error; committed(); response.writeHead(500); response.end(); }
@@ -63,7 +63,7 @@ test('local reservations roll back audit failure, preserve configuration and rec
     await assert.rejects(fetch(`http://127.0.0.1:${server.address().port}`, { method: 'POST', signal: AbortSignal.timeout(10000) }));
     await commitObserved;
     assert.equal(serverError, undefined);
-    const replay = await repo.create(slug, tokenHash, input, nonceHash, key);
+    const replay = await repo.create(slug, tokenHash, input, nonceHash, key, 'web');
     const stored = await db.reservation.findFirstOrThrow({ where: { tenantId, idempotencyKey: key } });
     assert.equal(replay.referenceCode, stored.referenceCode);
     assert.equal(await db.reservation.count({ where: { tenantId } }), 1);
@@ -83,7 +83,7 @@ test('local reservations roll back audit failure, preserve configuration and rec
     const second = await repo.confirmation(slug, tokenHash, secondInput);
     await db.reservation.update({ where: { id: stored.id }, data: { status: 'cancelled' } });
     await tables.save(tenantId, { name: 'Only table', capacity: 4, isActive: false }, table.id);
-    await assert.rejects(repo.create(slug, tokenHash, secondInput, hashSessionToken(second.nonce), randomUUID()), e => e.getStatus() === 409);
+    await assert.rejects(repo.create(slug, tokenHash, secondInput, hashSessionToken(second.nonce), randomUUID(), 'web'), e => e.getStatus() === 409);
     assert.equal(await db.reservation.count({ where: { tenantId, status: 'confirmed' } }), 0);
 
     await tables.save(tenantId, { name: 'Only table', capacity: 4, isActive: true }, table.id);
@@ -114,7 +114,7 @@ test('local reservations roll back audit failure, preserve configuration and rec
     const raceBody = { ...input, time: '17:00' };
     const raceProposal = await repo.confirmation(slug, tokenHash, raceBody);
     const bookingFirst = await race(
-      client => { const r = Object.create(ReservationRepository.prototype); r.db = client; return r.create(slug, tokenHash, raceBody, hashSessionToken(raceProposal.nonce), randomUUID()); },
+      client => { const r = Object.create(ReservationRepository.prototype); r.db = client; return r.create(slug, tokenHash, raceBody, hashSessionToken(raceProposal.nonce), randomUUID(), 'web'); },
       client => { const t = Object.create(TableService.prototype); t.db = client; return t.save(tenantId, { name: 'Only table', capacity: 2, isActive: true }, table.id); },
     );
     assert.equal(bookingFirst[0].status, 'fulfilled');
@@ -124,7 +124,7 @@ test('local reservations roll back audit failure, preserve configuration and rec
     const laterProposal = await repo.confirmation(slug, tokenHash, laterBody);
     const configFirst = await race(
       client => { const h = Object.create(HoursService.prototype); h.db = client; return h.save(tenantId, { weekday: new Date(date).getUTCDay(), openMinute: 0, closeMinute: 1140 }); },
-      client => { const r = Object.create(ReservationRepository.prototype); r.db = client; return r.create(slug, tokenHash, laterBody, hashSessionToken(laterProposal.nonce), randomUUID()); },
+      client => { const r = Object.create(ReservationRepository.prototype); r.db = client; return r.create(slug, tokenHash, laterBody, hashSessionToken(laterProposal.nonce), randomUUID(), 'web'); },
     );
     assert.equal(configFirst[0].status, 'fulfilled');
     assert.equal(configFirst[1].status, 'rejected');
@@ -136,9 +136,9 @@ test('local reservations roll back audit failure, preserve configuration and rec
     const expiredHash = hashSessionToken(expiresProposal.nonce);
     await db.reservationConfirmation.update({ where: { nonceHash: expiredHash }, data: { createdAt: new Date(Date.now() - 60000), expiresAt: new Date(Date.now() - 1) } });
     const before = await db.reservation.count({ where: { tenantId } });
-    await assert.rejects(repo.create(slug, tokenHash, expiresBody, expiredHash, randomUUID()), e => e.getStatus() === 409);
+    await assert.rejects(repo.create(slug, tokenHash, expiresBody, expiredHash, randomUUID(), 'web'), e => e.getStatus() === 409);
     await db.reservationCreatorSession.update({ where: { tokenHash }, data: { createdAt: new Date(Date.now() - 60000), expiresAt: new Date(Date.now() - 1) } });
-    await assert.rejects(repo.create(slug, tokenHash, expiresBody, expiredHash, randomUUID()), e => e.getStatus() === 403);
+    await assert.rejects(repo.create(slug, tokenHash, expiresBody, expiredHash, randomUUID(), 'web'), e => e.getStatus() === 403);
     assert.equal(await db.reservation.count({ where: { tenantId } }), before);
     assert.equal((await db.reservationConfirmation.findUniqueOrThrow({ where: { nonceHash: expiredHash } })).consumedAt, null);
   } finally {

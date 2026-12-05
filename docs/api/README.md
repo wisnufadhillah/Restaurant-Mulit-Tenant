@@ -69,7 +69,7 @@ Jam buka, harga, slot meja, dan status reservasi tidak ada dalam profil ini. Jan
 
 Server memilih tenant aktif dari slug dan satu outlet aktif; outlet tidak aktif/tidak ada menghasilkan 404, lebih dari satu outlet aktif menghasilkan 409. Snapshot jadwal, meja dan interval confirmed dibaca dalam transaksi RepeatableRead. Tanggal khusus mengalahkan jadwal mingguan. Kegagalan DB/konfigurasi menghasilkan 503, bukan hasil tersedia palsu.
 
-Respons berisi `data.startAt`, `endAt`, `timezone`, `held=false`, `available`, `source=restaurant_api` dan `retrieved_at`. Jika tidak tersedia, `data.reason` membedakan `hours_unconfigured`, `closed`, `outside_hours`, atau `no_table`. Tidak ada ID meja, ID tenant/outlet, nama customer, kontak, atau token privat. Respons menggunakan `Cache-Control: no-store`. Availability bukan jaminan booking: tidak ada write, hold atau transaksi create pada endpoint ini. Form reservasi dan tool availability chatbot belum diaktifkan.
+Respons berisi `data.startAt`, `endAt`, `timezone`, `held=false`, `available`, `source=restaurant_api` dan `retrieved_at`. Jika tidak tersedia, `data.reason` membedakan `hours_unconfigured`, `closed`, `outside_hours`, `insufficient_capacity` (tidak ada meja aktif yang cukup besar), atau `slot_conflict` (semua meja yang cukup sedang terisi). Tidak ada ID meja, ID tenant/outlet, nama customer, kontak, atau token privat. Respons menggunakan `Cache-Control: no-store`. Availability bukan jaminan booking: tidak ada write, hold atau transaksi create pada endpoint ini.
 
 ## Operasional reservasi dan audit
 

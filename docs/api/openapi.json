@@ -202,7 +202,8 @@
                                 "hours_unconfigured",
                                 "closed",
                                 "outside_hours",
-                                "no_table"
+                                "insufficient_capacity",
+                                "slot_conflict"
                               ]
                             }
                           }

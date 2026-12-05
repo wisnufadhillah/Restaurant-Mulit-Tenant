@@ -23,9 +23,11 @@ test('availability returns smallest fitting table and an absolute ninety minute 
 
 test('time validation enforces strict dates, guest bounds, notice and rolling advance limit', () => {
   const request = { date: '2026-11-02', time: '10:00', partySize: 4 };
-  for (const input of [null, [], { ...request, tenantId: 'other' }, { ...request, date: '2026-02-30' }, { ...request, date: '02/11/2026' }, { ...request, time: '24:00' }, { ...request, time: '10:00:00' }, { ...request, time: '9:00' }, { ...request, partySize: '4' }, { ...request, partySize: true }, { ...request, partySize: 0 }, { ...request, partySize: 13 }, { ...request, partySize: 1.5 }, { ...request, date: '2026-11-01' }, { ...request, time: '09:59' }]) {
+  for (const input of [null, [], { ...request, tenantId: 'other' }, { ...request, date: '2026-02-30' }, { ...request, date: '02/11/2026' }, { ...request, time: '24:00' }, { ...request, time: '10:00:00' }, { ...request, time: '9:00' }, { ...request, partySize: '4' }, { ...request, partySize: true }, { ...request, partySize: 0 }, { ...request, partySize: 13 }, { ...request, partySize: 1.5 }]) {
     assert.throws(() => reservationWindow(input, policy, now), error => error.getStatus() === 400);
   }
+  assert.throws(() => reservationWindow({ ...request, time: '09:59' }, policy, now), error => error.getStatus() === 409 && error.getResponse().code === 'MINIMUM_NOTICE_REQUIRED');
+  assert.throws(() => reservationWindow({ ...request, date: '2026-11-01' }, policy, now), error => error.getStatus() === 409 && error.getResponse().code === 'MINIMUM_NOTICE_REQUIRED');
   assert.equal(reservationWindow(request, policy, now).startAt.toISOString(), '2026-11-02T03:00:00.000Z');
   assert.equal(reservationWindow({ date: '2026-12-02', time: '09:00', partySize: 1 }, policy, now).startAt.toISOString(), '2026-12-02T02:00:00.000Z');
   assert.throws(() => reservationWindow({ date: '2026-12-02', time: '09:01', partySize: 1 }, policy, now), error => error.getStatus() === 400);
@@ -76,14 +78,32 @@ test('confirmed overlaps block allocation while adjacent and terminal intervals 
   }
 });
 
-test('allocation excludes inactive or insufficient tables and uses stable tie breaking', () => {
+test('capacity 2, 4, and 6 requests select the smallest sufficient table', () => {
+  const state = snapshot();
+  state.tables = [{ id: 'c1', capacity: 6, isActive: true }, { id: 'b1', capacity: 4, isActive: true }, { id: 'a1', capacity: 2, isActive: true }];
+  for (const [partySize, tableId] of [[2, 'a1'], [4, 'b1'], [6, 'c1']]) {
+    assert.equal(calculateAvailability({ date: '2026-11-02', time: '10:00', partySize }, state, now).tableId, tableId);
+  }
+});
+
+test('party above largest active table gets insufficient capacity and occupied fitting tables get slot conflict', () => {
+  const state = snapshot(), request = { date: '2026-11-02', time: '10:00', partySize: 7 };
+  assert.equal(calculateAvailability(request, state, now).reason, 'insufficient_capacity');
+  state.tables = [{ id: 'inactive', capacity: 8, isActive: false }, { id: 'tiny', capacity: 2, isActive: true }];
+  assert.equal(calculateAvailability({ ...request, partySize: 4 }, state, now).reason, 'insufficient_capacity');
+  state.tables = [{ id: 'b', capacity: 4, isActive: true }, { id: 'a', capacity: 4, isActive: true }];
+  state.reservations = state.tables.map(table => ({ tableId: table.id, startAt: new Date('2026-11-02T03:00Z'), endAt: new Date('2026-11-02T04:30Z'), status: 'confirmed' }));
+  assert.equal(calculateAvailability({ ...request, partySize: 4 }, state, now).reason, 'slot_conflict');
+});
+
+test('allocation excludes inactive tables and uses stable tie breaking', () => {
   const state = snapshot(), request = { date: '2026-11-02', time: '10:00', partySize: 4 };
   state.tables = [{ id: 'inactive', capacity: 4, isActive: false }, { id: 'tiny', capacity: 2, isActive: true }];
-  assert.equal(calculateAvailability(request, state, now).reason, 'no_table');
+  assert.equal(calculateAvailability(request, state, now).reason, 'insufficient_capacity');
   state.tables = [{ id: 'b', capacity: 4, isActive: true }, { id: 'a', capacity: 4, isActive: true }];
   assert.equal(calculateAvailability(request, state, now).tableId, 'a');
   state.reservations = state.tables.map(table => ({ tableId: table.id, startAt: new Date('2026-11-02T03:00Z'), endAt: new Date('2026-11-02T04:30Z'), status: 'confirmed' }));
-  assert.equal(calculateAvailability(request, state, now).reason, 'no_table');
+  assert.equal(calculateAvailability(request, state, now).reason, 'slot_conflict');
 });
 
 test('customer cancellation accepts exact cutoff and rejects later times', () => {

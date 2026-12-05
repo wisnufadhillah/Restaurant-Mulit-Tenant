@@ -1,5 +1,7 @@
 # PRD — Chatbot Take Action
 
+> **Status: Dihentikan / Tidak Dilanjutkan (Superseded).** Sesuai arahan terbaru, chatbot website disederhanakan menjadi chatbot langsung tanpa sistem bisnis atau tool calling (`ChatbotWidget.tsx` -> `/api/chat` -> OpenRouter API). Dokumen ini dipertahankan sebagai arsip desain lama; alur reservasi tetap berjalan terpisah melalui form web privat dan API bisnis.
+
 > PRD baru berdasarkan kondisi repository setelah sinkronisasi `main` dan branch `phase2`. Dokumen ini mengubah scope chatbot dari read-only menjadi dapat membantu menyelesaikan action customer secara terbatas. `PRD — Restaurant Assistant MVP.md` tetap menjadi baseline untuk domain, tenant, keamanan, dan aturan reservasi; dokumen ini tidak mengubahnya secara diam-diam.
 
 ## 1. Baseline repository yang menjadi dasar

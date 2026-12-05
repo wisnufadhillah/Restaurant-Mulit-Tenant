@@ -12,7 +12,7 @@ const { ApiErrorFilter } = require('../dist/http/error.filter');
 
 test('reservation HTTP protects private routes, cookie scope and error responses', async () => {
   const creator = createSessionToken(), management = createSessionToken(), nonce = createSessionToken();
-  let mode = 'normal', writes = 0;
+  let mode = 'normal', writes = 0, createdSource;
   const receipt = { referenceCode: randomUUID(), startAt: '2026-11-15T05:00:00.000Z', endAt: '2026-11-15T06:30:00.000Z', partySize: 4, timezone: 'Asia/Jakarta', status: 'confirmed' };
   const expiresAt = new Date(Date.now() + 60000).toISOString();
   const repository = {
@@ -25,7 +25,7 @@ test('reservation HTTP protects private routes, cookie scope and error responses
       if (slug !== 'demo-a' || hash !== hashSessionToken(creator)) throw new ForbiddenException();
       return { nonce, expiresAt, summary: { held: false } };
     },
-    async create(slug, hash) { if (slug !== 'demo-a' || hash !== hashSessionToken(creator)) throw new ForbiddenException(); writes++; return receipt; },
+    async create(slug, hash, input, nonceHash, key, source) { if (slug !== 'demo-a' || hash !== hashSessionToken(creator)) throw new ForbiddenException(); writes++; createdSource = source; return receipt; },
     async recovery(slug, hash) { if (slug !== 'demo-a' || hash !== hashSessionToken(creator)) throw new ForbiddenException(); return { outcome: 'not_created' }; },
     async managementSession(slug, hash) { if (slug !== 'demo-a' || hash !== hashSessionToken(creator)) throw new ForbiddenException(); return { token: management, expiresAt }; },
     async manage(slug, hash, cancel) {
@@ -62,6 +62,7 @@ test('reservation HTTP protects private routes, cookie scope and error responses
     assert.equal((await send('', { reservation, nonce, confirmed: true }, { cookie, 'idempotency-key': randomUUID() })).status, 400);
     assert.equal(writes, 0);
     assert.equal((await send('', { reservation, nonce }, { cookie, 'idempotency-key': randomUUID() })).status, 200);
+    assert.equal(createdSource, 'web');
     assert.equal((await send('/management-session', {}, { cookie, 'idempotency-key': randomUUID() })).status, 200);
     const recoveryHeaders = { cookie, 'idempotency-key': randomUUID() };
     const recovered = await send('/recovery', {}, recoveryHeaders);

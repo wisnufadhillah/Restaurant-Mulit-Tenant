@@ -5,7 +5,7 @@ export interface StaffRequest {
   headers: Record<string, string | string[] | undefined>;
   socket: { remoteAddress?: string };
 }
-export interface StaffResponse { setHeader(name: string, value: string): unknown; }
+export interface StaffResponse { setHeader(name: string, value: string | string[]): unknown; }
 const COOKIE = "restaurant_staff";
 
 function acceptedOrigins(allowed: string) {

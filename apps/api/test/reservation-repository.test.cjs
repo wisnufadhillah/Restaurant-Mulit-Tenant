@@ -46,23 +46,40 @@ function boundary(failure) {
 
 test('reservation create returns same receipt on retry and commits one booking and event', async () => {
   const b = boundary();
-  const first = await b.repository.create('demo-a', 'synthetic-hash', body, 'synthetic-nonce-hash', 'synthetic-request-key');
-  const second = await b.repository.create('demo-a', 'synthetic-hash', body, 'different-nonce-hash', 'synthetic-request-key');
+  const first = await b.repository.create('demo-a', 'synthetic-hash', body, 'synthetic-nonce-hash', 'synthetic-request-key', 'web');
+  const second = await b.repository.create('demo-a', 'synthetic-hash', body, 'different-nonce-hash', 'synthetic-request-key', 'web');
   assert.deepEqual(second, first);
   assert.equal(first.status, 'confirmed');
+  assert.equal(b.state().bookings[0].source, 'web');
   assert.deepEqual(Object.keys(first).sort(), ['endAt', 'partySize', 'referenceCode', 'startAt', 'status', 'timezone']);
   assert.equal(b.state().bookings.length, 1);
   assert.equal(b.state().events.length, 1);
   assert.equal(b.state().consumed, true);
-  await assert.rejects(b.repository.create('demo-a', 'synthetic-hash', { ...body, partySize: 3 }, 'synthetic-nonce-hash', 'synthetic-request-key'), e => e.getStatus() === 409);
+  await assert.rejects(b.repository.create('demo-a', 'synthetic-hash', { ...body, partySize: 3 }, 'synthetic-nonce-hash', 'synthetic-request-key', 'web'), e => e.getStatus() === 409);
   b.owner.revokedAt = new Date();
-  await assert.rejects(b.repository.create('demo-a', 'synthetic-hash', body, 'synthetic-nonce-hash', 'synthetic-request-key'), e => e.getStatus() === 403);
+  await assert.rejects(b.repository.create('demo-a', 'synthetic-hash', body, 'synthetic-nonce-hash', 'synthetic-request-key', 'web'), e => e.getStatus() === 403);
 });
 
 test('database boundary rolls back partial create when event or confirmation consumption fails', async () => {
   for (const failure of ['event', 'consume']) {
     const b = boundary(failure);
-    await assert.rejects(b.repository.create('demo-a', 'synthetic-hash', body, 'synthetic-nonce-hash', 'synthetic-request-key'));
+    await assert.rejects(b.repository.create('demo-a', 'synthetic-hash', body, 'synthetic-nonce-hash', 'synthetic-request-key', 'web'));
     assert.deepEqual(b.state(), { bookings: [], events: [], consumed: false });
   }
+});
+
+test('missing weekday schedule returns tenant_not_ready while a date exception remains authoritative', async () => {
+  const repository = Object.create(ReservationRepository.prototype);
+  const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const outlet = { id: outletId, timezone: 'Asia/Jakarta', durationMinutes: 90, minNoticeMinutes: 60, maxAdvanceDays: 30, maxPartySize: 12, cancelCutoffMinutes: 120 };
+  const makeTx = specialHours => ({
+    weeklyHours: { findMany: async () => [] },
+    specialHours: { findMany: async () => specialHours },
+    diningTable: { findMany: async () => [{ id: tableId, capacity: 4, isActive: true }] },
+    reservation: { findMany: async () => [] },
+  });
+  const input = { date, time: '12:00', partySize: 4, guestName: 'Tamu Demo', guestPhone: '+6281234567890' };
+  await assert.rejects(repository.available(makeTx([]), tenantId, outlet, input, new Date()), error => error.getStatus() === 409 && error.getResponse().code === 'TENANT_NOT_READY' && error.getResponse().message === 'Restoran belum dikonfigurasi untuk hari ini.');
+  await assert.rejects(repository.available(makeTx([{ date: new Date(`${date}T00:00:00Z`), openMinute: null, closeMinute: null }]), tenantId, outlet, input, new Date()), error => error.getStatus() === 409 && error.getResponse().code === 'OUTSIDE_OPERATING_HOURS');
+  assert.equal((await repository.available(makeTx([{ date: new Date(`${date}T00:00:00Z`), openMinute: 0, closeMinute: 1440 }]), tenantId, outlet, input, new Date())).available, true);
 });

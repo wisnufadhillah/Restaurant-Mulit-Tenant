@@ -60,7 +60,18 @@ export default function ReservationSection() {
       setAttempt(null); setSummary(null); setError(""); setMessage("Detail waktu dari chat sudah dimasukkan. Isi kontak secara privat lalu periksa ringkasan.");
     }
     window.addEventListener("restaurant-reservation-prefill", prefill);
-    return () => window.removeEventListener("restaurant-reservation-prefill", prefill);
+    function created() {
+      const key = sessionStorage.getItem("reservation_lookup");
+      if (!key) return;
+      void run(async () => {
+        await request("management", {}, key);
+        setReceipt(await request("receipt"));
+        managementReady.current = true;
+        setMessage("Reservasi dari chat siap dikelola melalui receipt privat.");
+      });
+    }
+    window.addEventListener("restaurant-reservation-created", created);
+    return () => { window.removeEventListener("restaurant-reservation-prefill", prefill); window.removeEventListener("restaurant-reservation-created", created); };
   }, []);
 
   async function prepare(event: FormEvent<HTMLFormElement>) {

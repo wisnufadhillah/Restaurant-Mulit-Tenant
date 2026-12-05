@@ -49,3 +49,9 @@ test('fresh confirmation requires owner, unchanged payload, live expiry and unus
   }
   assert.throws(() => confirmationAllowed(owner(), tenantId, hash, { ...confirmation, creatorSessionId: outletId }, now), e => e.getStatus() === 403);
 });
+
+test('confirmation nonce expired after five minutes is rejected as stale', () => {
+  const hash = reservationRequestHash(tenantId, outletId, input());
+  const expired = { tenantId, creatorSessionId: sessionId, requestHash: hash, expiresAt: new Date(now.getTime() - 1), consumedAt: null, invalidatedAt: null };
+  assert.throws(() => confirmationAllowed(owner(), tenantId, hash, expired, now), error => error.getStatus() === 409 && error.getResponse().code === 'STALE_PROPOSAL');
+});

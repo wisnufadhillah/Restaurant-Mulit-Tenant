@@ -71,8 +71,9 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
             {'role': 'user', 'content': 'besok'},
             {'role': 'assistant', 'content': 'Agar saya cek ketersediaan, mohon lengkapi jam dan jumlah tamu.'},
         ]
-        result = await run_conversation('15.00 dan 3', SETTINGS, 'demo-padang', HEADERS,
-            history=history, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        with patch('conversation_runner.local_now', return_value=datetime(2026, 12, 4, 9, 0, tzinfo=timezone(timedelta(hours=7)))):
+            result = await run_conversation('15.00 dan 3', SETTINGS, 'demo-padang', HEADERS,
+                history=history, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
         self.assertEqual(result['attempted_requests'], 0)
         self.assertEqual(result['actions'][0]['date'], '2026-12-05')
         self.assertEqual(result['actions'][0]['time'], '15:00')
@@ -324,15 +325,24 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Tanggal tersebut tidak valid', result['message'])
         self.assertEqual(result['attempted_requests'], 0)
 
-    async def test_unavailable_table_message_does_not_promise_another_hour_will_work(self):
+    async def test_occupied_table_message_does_not_promise_another_hour_will_work(self):
         def model(request):
             self.fail('Availability failure should be explained from backend result')
         def api(request):
-            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': False, 'reason': 'no_table'}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': False, 'reason': 'slot_conflict'}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
         result = await run_conversation('Saya mau reservasi Jumat 11 Desember 2026 jam 20.00 buat 2 orang', SETTINGS, 'demo-padang', HEADERS,
             model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
-        self.assertIn('Coba tanggal atau jam lain', result['message'])
+        self.assertIn('semua meja yang cukup', result['message'])
         self.assertNotIn('akan tersedia', result['message'])
+
+    async def test_insufficient_table_capacity_is_distinguished_from_occupied_slot(self):
+        def model(request):
+            self.fail('Availability failure should be explained from backend result')
+        def api(request):
+            return httpx.Response(200, json={'data': {'startAt': '2026-12-11T13:00:00Z', 'endAt': '2026-12-11T14:30:00Z', 'timezone': 'Asia/Jakarta', 'held': False, 'available': False, 'reason': 'insufficient_capacity'}, 'retrieved_at': '2026-12-04T00:00:00Z', 'source': 'restaurant_api'})
+        result = await run_conversation('Saya mau reservasi Jumat 11 Desember 2026 jam 20.00 buat 12 orang', SETTINGS, 'demo-padang', HEADERS,
+            model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        self.assertIn('belum memiliki meja dengan kapasitas yang cukup', result['message'])
 
     async def test_complete_unavailable_reservation_uses_backend_reason(self):
         def model(request):

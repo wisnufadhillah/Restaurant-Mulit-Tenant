@@ -158,3 +158,45 @@ test('local recovery serializes both create orders, retries lost responses and i
     }
   }
 });
+
+test('local concurrent confirmations consume one nonce and create one reservation', { timeout: 60000 }, async () => {
+  assert.equal(process.env.ALLOW_LOCAL_RESERVATION_WRITES, '1', 'Explicit local write approval required');
+  const target = new URL(databaseUrl());
+  assert.ok(target.hostname === '127.0.0.1' && ['15432', '55432'].includes(target.port) && target.pathname === '/restaurant', 'Only approved local database permitted');
+  const db = createDatabaseClient();
+  const tenantIds = [];
+  try {
+    const slug = `double-confirm-${randomUUID()}`;
+    const tenant = await db.tenant.create({ data: { slug, name: 'Synthetic double confirmation' } }); tenantIds.push(tenant.id);
+    const outlet = await db.outlet.create({ data: { tenantId: tenant.id, name: 'Synthetic outlet', address: 'Synthetic', contactPhone: '' } });
+    await db.diningTable.create({ data: { tenantId: tenant.id, outletId: outlet.id, name: 'Only table', capacity: 4 } });
+    await db.weeklyHours.createMany({ data: Array.from({ length: 7 }, (_, weekday) => ({ tenantId: tenant.id, outletId: outlet.id, weekday, openMinute: 0, closeMinute: 1440 })) });
+    const token = createSessionToken(), tokenHash = hashSessionToken(token);
+    await db.reservationCreatorSession.create({ data: { tenantId: tenant.id, tokenHash, expiresAt: new Date(Date.now() + 86400000) } });
+    const body = { date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10), time: '10:00', partySize: 4, guestName: 'Tamu Sintetis', guestPhone: '+6281234567890' };
+    const repo = repository(db), proposal = await repo.confirmation(slug, tokenHash, body);
+    const nonceHash = hashSessionToken(proposal.nonce);
+    const outcomes = await race(db,
+      client => client.create(slug, tokenHash, body, nonceHash, randomUUID(), 'web'),
+      client => client.create(slug, tokenHash, body, nonceHash, randomUUID(), 'web'));
+    assert.deepEqual(outcomes.map(result => result.status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(outcomes.find(result => result.status === 'rejected').reason.getResponse().code, 'STALE_PROPOSAL');
+    assert.equal(await db.reservation.count({ where: { tenantId: tenant.id } }), 1);
+    assert.ok((await db.reservationConfirmation.findUniqueOrThrow({ where: { nonceHash } })).consumedAt);
+  } finally {
+    try {
+      for (const tenantId of tenantIds) await db.$transaction(async tx => {
+        const where = { tenantId };
+        await tx.reservationManagementSession.deleteMany({ where });
+        await tx.reservationConfirmation.deleteMany({ where });
+        await tx.reservationEvent.deleteMany({ where });
+        await tx.reservation.deleteMany({ where });
+        await tx.reservationCreatorSession.deleteMany({ where });
+        await tx.weeklyHours.deleteMany({ where });
+        await tx.diningTable.deleteMany({ where });
+        await tx.outlet.deleteMany({ where });
+        await tx.tenant.deleteMany({ where: { id: tenantId } });
+      });
+    } finally { await db.$disconnect(); }
+  }
+});

@@ -212,8 +212,10 @@ def reservation_availability_reply(request, data):
         return f'{date_label}: jam operasional belum dikonfigurasi. Silakan hubungi restoran atau pilih tanggal lain.'
     elif reason == 'closed':
         return f'{date_label}: restoran tutup. Silakan pilih tanggal lain.'
-    elif reason == 'no_table':
-        return f'{date_label} pukul {time_label} WIB: meja untuk {request["party_size"]} orang belum tersedia. Coba tanggal atau jam lain, atau hubungi restoran untuk memastikan kapasitas.'
+    elif reason == 'insufficient_capacity':
+        return f'{date_label}: restoran belum memiliki meja dengan kapasitas yang cukup untuk {request["party_size"]} orang.'
+    elif reason == 'slot_conflict':
+        return f'{date_label} pukul {time_label} WIB: semua meja yang cukup untuk {request["party_size"]} orang sedang terisi. Silakan pilih jam lain.'
     else:
         return f'{date_label} pukul {time_label} WIB: slot tidak tersedia. Sebutkan tanggal atau jam lain.'
 

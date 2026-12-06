@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { reservationConflict } from "./reservation-conflict";
 
 export interface ReservationPolicy {
   timezone: string;
@@ -42,7 +43,7 @@ export function reservationWindow(input: unknown, policy: ReservationPolicy, now
   // The supported outlet timezone is fixed UTC+7, without daylight-saving transitions.
   const startAt = new Date(date.getTime() + (startMinute - 420) * MINUTE);
   const endAt = new Date(startAt.getTime() + policy.durationMinutes * MINUTE);
-  if (startAt.getTime() < now.getTime() + policy.minNoticeMinutes * MINUTE) throw new BadRequestException("Reservation requires sixty minutes notice");
+  if (startAt.getTime() < now.getTime() + policy.minNoticeMinutes * MINUTE) throw reservationConflict("minimum_notice");
   if (startAt.getTime() > now.getTime() + policy.maxAdvanceDays * DAY) throw new BadRequestException("Reservation exceeds advance limit");
   return { date: body.date as string, weekday: date.getUTCDay(), partySize: body.partySize, startMinute, endMinute: startMinute + policy.durationMinutes, startAt, endAt };
 }
@@ -66,12 +67,15 @@ export function calculateAvailability(input: unknown, snapshot: AvailabilitySnap
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error("Invalid confirmed reservation interval");
     if (start < window.endAt.getTime() && end > window.startAt.getTime()) occupied.add(reservation.tableId);
   }
-  const candidates = snapshot.tables.filter(table => {
+  const activeTables = snapshot.tables.filter(table => {
     if (!table.id || !Number.isInteger(table.capacity) || table.capacity < 1 || table.capacity > 12 || typeof table.isActive !== "boolean") throw new Error("Invalid table configuration");
-    return table.isActive && table.capacity >= window.partySize && !occupied.has(table.id);
-  }).sort((a, b) => a.capacity - b.capacity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return table.isActive && table.capacity >= window.partySize;
+  });
+  if (!activeTables.length) return { ...base, available: false as const, reason: "insufficient_capacity" as const };
+  const candidates = activeTables.filter(table => !occupied.has(table.id))
+    .sort((a, b) => a.capacity - b.capacity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const table = candidates[0];
-  return table ? { ...base, available: true as const, tableId: table.id, capacity: table.capacity } : { ...base, available: false as const, reason: "no_table" as const };
+  return table ? { ...base, available: true as const, tableId: table.id, capacity: table.capacity } : { ...base, available: false as const, reason: "slot_conflict" as const };
 }
 
 export function customerCancellationAllowed(startAt: Date, policy: ReservationPolicy, now: Date): boolean {

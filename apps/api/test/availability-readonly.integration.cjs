@@ -25,7 +25,7 @@ test('availability HTTP reads existing local PostgreSQL catalogues without expos
       assert.equal(body.data.endAt, `${date}T06:30:00.000Z`);
       assert.equal(typeof body.data.available, 'boolean');
       assert.deepEqual(Object.keys(body.data).sort(), ['available', 'endAt', 'held', ...(body.data.available ? [] : ['reason']), 'startAt', 'timezone']);
-      if (!body.data.available) assert.ok(['hours_unconfigured', 'closed', 'outside_hours', 'no_table'].includes(body.data.reason));
+      if (!body.data.available) assert.ok(['hours_unconfigured', 'closed', 'outside_hours', 'insufficient_capacity', 'slot_conflict'].includes(body.data.reason));
     }
     const unknown = await fetch(`${base}/missing-availability-catalogue/availability?${params}`);
     assert.equal(unknown.status, 404);

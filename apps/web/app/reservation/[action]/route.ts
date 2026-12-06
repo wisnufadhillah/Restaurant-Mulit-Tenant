@@ -31,7 +31,14 @@ export async function POST(request: Request, context: { params: Promise<{ action
     const response = await fetch(`${API_ORIGIN}${PATH}${actions[action]}`, { method: "POST", headers: { "content-type": "application/json", origin: request.headers.get("origin")!, ...(forwarded.length ? { cookie: forwarded.join("; ") } : {}), ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(15000), redirect: "error" });
     const retry = response.headers.get("retry-after");
     if (retry && /^\d{1,5}$/.test(retry)) headers["Retry-After"] = retry;
-    if (!response.ok) return fail([400, 403, 404, 409, 429].includes(response.status) ? response.status : 503, response.status === 404 && action === "management" ? "Percobaan belum menghasilkan reservasi." : response.status === 409 ? "Detail sudah berubah, meja tidak tersedia, atau batas pembatalan terlewati. Periksa status sebelum membuat percobaan baru." : response.status === 429 ? "Terlalu banyak permintaan. Tunggu sebelum mencoba lagi." : response.status === 403 ? "Sesi atau konfirmasi tidak valid. Jangan buat booking baru jika hasil sebelumnya belum pasti." : "Layanan belum tersedia. Coba lagi dengan percobaan yang sama.");
+    if (!response.ok) {
+      if (response.status === 409) {
+        const payload = await response.json().catch(() => null);
+        const error = payload?.error;
+        if (typeof error?.code === "string" && typeof error?.message === "string") return NextResponse.json({ code: error.code, message: error.message }, { status: 409, headers });
+      }
+      return fail([400, 403, 404, 409, 429].includes(response.status) ? response.status : 503, response.status === 404 && action === "management" ? "Percobaan belum menghasilkan reservasi." : response.status === 409 ? "Reservasi berubah atau tidak tersedia. Periksa status sebelum mencoba lagi." : response.status === 429 ? "Terlalu banyak permintaan. Tunggu sebelum mencoba lagi." : response.status === 403 ? "Sesi atau konfirmasi tidak valid. Jangan buat booking baru jika hasil sebelumnya belum pasti." : "Layanan belum tersedia. Coba lagi dengan percobaan yang sama.");
+    }
     if ((action === "logout") !== (response.status === 204)) throw new Error("Invalid response status");
     let payload;
     if (action !== "logout") {
@@ -48,7 +55,7 @@ export async function POST(request: Request, context: { params: Promise<{ action
     for (const raw of responseCookies) {
       const match = raw.match(/^([a-z0-9_-]+)=([A-Za-z0-9_-]{43}|);/i);
       if (!match || match[1] !== (action === "session" ? CREATOR : ["management", "logout"].includes(action) ? MANAGEMENT : "")) throw new Error("Invalid private cookie response");
-      result.cookies.set(match[1], match[2], { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/reservation", maxAge: match[2] ? (match[1] === CREATOR ? 2764800 : 1800) : 0 });
+      result.cookies.set(match[1], match[2], { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: match[1] === CREATOR ? "/" : "/reservation", maxAge: match[2] ? (match[1] === CREATOR ? 2764800 : 1800) : 0 });
     }
     return result;
   } catch { return fail(503, "Respons belum dapat dipastikan. Jangan membuat booking baru; coba ulang percobaan yang sama."); }

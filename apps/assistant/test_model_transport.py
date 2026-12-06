@@ -7,13 +7,24 @@ from unittest.mock import patch
 import httpx
 from agent_factory import ModelSettings, create_restaurant_agent
 from execution_gateway import RequestBudget, BudgetExceeded
-from model_transport import BudgetTransport
+from model_transport import BudgetTransport, RotatingOpenRouterTransport
 from private_config import load_model_settings
 
 MODEL = 'example/demo:free'
 
 
 class TransportTest(unittest.IsolatedAsyncioTestCase):
+    async def test_rate_limited_key_rotates_without_spending_an_extra_turn_budget(self):
+        seen = []
+        async def handler(request):
+            seen.append(request.headers['Authorization'])
+            return httpx.Response(429 if request.headers['Authorization'] == 'Bearer first' else 200, json={})
+        budget = RequestBudget()
+        rotating = RotatingOpenRouterTransport(httpx.MockTransport(handler), ['first', 'second'])
+        async with httpx.AsyncClient(transport=BudgetTransport(rotating, budget, MODEL), trust_env=False) as client:
+            response = await client.post('https://openrouter.ai/api/v1/chat/completions', json={'model': MODEL})
+        self.assertEqual((response.status_code, seen, budget.used), (200, ['Bearer first', 'Bearer second'], 1))
+
     async def test_budget_blocks_before_fourth_transport_request(self):
         seen = []
         async def handler(request):

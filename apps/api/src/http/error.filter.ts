@@ -20,7 +20,12 @@ const errors: Record<number, [string, string]> = {
 export class ApiErrorFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
-    const [code, message] = exception instanceof PaymentsDisabledException
+    const details = exception instanceof HttpException ? exception.getResponse() : null;
+    const conflictDetails = details && typeof details === "object" && !Array.isArray(details) ? details as Record<string, unknown> : null;
+    const specificConflict = status === 409 && conflictDetails && typeof conflictDetails.code === "string" && typeof conflictDetails.message === "string" && conflictDetails.message.length <= 240;
+    const [code, message] = specificConflict
+      ? [conflictDetails.code as string, conflictDetails.message as string]
+      : exception instanceof PaymentsDisabledException
       ? ["PAYMENTS_DISABLED", "Pembayaran belum tersedia."]
       : errors[status] ?? ["INTERNAL_ERROR", "Terjadi gangguan layanan."];
     const response = host.switchToHttp().getResponse();

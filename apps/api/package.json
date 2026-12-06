@@ -13,7 +13,8 @@
     "test:benchmark": "node --test test/availability-benchmark.test.cjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "db:seed": "node dist/database/seed.js"
+    "db:seed": "node dist/database/seed.js",
+    "db:seed:reservation-demo": "node dist/database/seed-reservation-demo.js"
   },
   "dependencies": {
     "@nestjs/common": "12.2.0",

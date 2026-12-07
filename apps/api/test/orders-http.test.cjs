@@ -13,7 +13,6 @@ test('order HTTP validates Origin and private scope without database or provider
   process.env.DATABASE_URL = 'postgresql://127.0.0.1:1/offline_test';
   process.env.MIDTRANS_IS_PRODUCTION = 'false';
   process.env.MIDTRANS_SERVER_KEY = randomUUID();
-  process.env.MIDTRANS_SIGNATURE_SECRET = randomUUID();
   process.env.NODE_ENV = 'test';
   delete process.env.STAFF_ORIGIN;
   delete process.env.PAYMENTS_ENABLED;
@@ -44,12 +43,14 @@ test('order HTTP validates Origin and private scope without database or provider
     assert.equal(invalidCreate.headers.get('cache-control'), 'no-store');
     assert.equal((await fetch(root, { method: 'POST', headers: { cookie, origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' }, body: '{}' })).status, 400);
     assert.equal((await fetch(`${root}/notification`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 400);
+    const invalidSignature = await fetch(`${root}/notification`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order_id: 'unknown', status_code: '200', gross_amount: '10000.00', transaction_status: 'settlement', signature_key: '0'.repeat(128) }) });
+    assert.equal(invalidSignature.status, 401);
     assert.equal(queries, 1);
     assert.equal(reads, 2);
     const configured = await fetch(`${root}/capabilities`, { headers: { cookie } });
     assert.deepEqual(await configured.json(), { data: { paymentsEnabled: true } });
-    const signatureSecret = process.env.MIDTRANS_SIGNATURE_SECRET;
-    delete process.env.MIDTRANS_SIGNATURE_SECRET;
+    const serverKey = process.env.MIDTRANS_SERVER_KEY;
+    delete process.env.MIDTRANS_SERVER_KEY;
     const unavailable = await fetch(`${root}/capabilities`, { headers: { cookie } });
     assert.deepEqual(await unavailable.json(), { data: { paymentsEnabled: false } });
     const readsBefore = reads;
@@ -60,7 +61,7 @@ test('order HTTP validates Origin and private scope without database or provider
     }
     assert.equal(reads, readsBefore);
     assert.equal(queries, 1);
-    process.env.MIDTRANS_SIGNATURE_SECRET = signatureSecret;
+    process.env.MIDTRANS_SERVER_KEY = serverKey;
     process.env.PAYMENTS_ENABLED = 'false';
     delete process.env.MIDTRANS_SERVER_KEY;
     for (const path of [root, `${root}/notification`]) {

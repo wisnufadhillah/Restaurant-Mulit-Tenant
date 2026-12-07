@@ -163,9 +163,9 @@ Presentasi menjelaskan implementasi sistem. Keberhasilan satu diagram atau conto
 **Pesan utama:** halaman selesai bayar atau callback browser bukan bukti lunas.
 
 **Naskah:**
-“Midtrans mengirim notifikasi ke backend. Backend memeriksa SHA512 menggunakan Signature Secret Key, mencocokkan nominal, lalu meminta status otoritatif memakai Server Key. Setelah identitas dan status memenuhi syarat, perubahan pembayaran dan event audit disimpan bersama.”
+“Midtrans mengirim notifikasi ke backend. Backend memeriksa SHA512 menggunakan Server Key sesuai formula Midtrans, mencocokkan nominal, lalu meminta status otoritatif memakai Server Key. Setelah identitas dan status memenuhi syarat, perubahan pembayaran dan event audit disimpan bersama.”
 
-**Yang ditunjuk:** Signature Secret Key untuk signature, Server Key untuk API, kemudian commit status dan event.
+**Yang ditunjuk:** Server Key untuk signature notifikasi dan API, kemudian commit status dan event.
 
 **Catatan:** SHA512 biasa, bukan HMAC. Settlement tidak diturunkan oleh notifikasi terlambat. Seluruh alur presentasi ini tetap sandbox.
 

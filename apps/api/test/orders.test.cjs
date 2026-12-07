@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createHash, createHmac, randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { OrdersController } = require('../dist/restaurant/orders.controller');
 const { ChatSessionsService } = require('../dist/restaurant/chat-sessions.service');
 const { ReservationLimiter } = require('../dist/restaurant/reservation-limiter');
@@ -14,7 +14,7 @@ const badStatus = status => error => error.getStatus?.() === status;
 
 function boundary(options = {}) {
   const controller = Object.create(OrdersController.prototype);
-  controller.logger = { log() {} };
+  controller.logger = { log() {}, warn() {} };
   const session = { id: sessionId, tenantId, slug: 'another-restaurant' };
   controller.sessions = { async readForOrders(value) { assert.equal(value, token); return session; } };
   controller.customerLimiter = new ReservationLimiter();
@@ -68,8 +68,8 @@ function boundary(options = {}) {
 function sandbox(t) {
   const env = { ...process.env };
   process.env.MIDTRANS_SERVER_KEY = randomUUID();
-  process.env.MIDTRANS_SIGNATURE_SECRET = randomUUID();
-  assert.notEqual(process.env.MIDTRANS_SERVER_KEY, process.env.MIDTRANS_SIGNATURE_SECRET);
+  delete process.env.MIDTRANS_SIGNATURE_SECRET;
+  delete process.env.MIDTRANS_NOTIFICATION_URL;
   process.env.MIDTRANS_IS_PRODUCTION = 'false';
   process.env.NODE_ENV = 'test';
   delete process.env.PAYMENTS_ENABLED;
@@ -91,6 +91,7 @@ function snapFetch(b, handler) {
     assert.equal(payload.transaction_details.order_id, row.midtransOrderId);
     assert.equal(payload.transaction_details.gross_amount, 10000);
     assert.equal(payload.callbacks?.finish, 'http://127.0.0.1:3000/payment/return');
+    assert.equal(options.headers['X-Override-Notification'], process.env.MIDTRANS_NOTIFICATION_URL?.trim() || undefined);
     assert.equal(Buffer.from(options.headers.authorization.slice(6), 'base64').toString(), `${process.env.MIDTRANS_SERVER_KEY}:`);
     if (handler) return handler(url, options);
     return new Response(JSON.stringify({ token: randomUUID(), redirect_url: 'https://app.sandbox.midtrans.com/snap/v2/vtweb/demo' }), { status: 201 });
@@ -99,7 +100,7 @@ function snapFetch(b, handler) {
 }
 function notification(order, changes = {}) {
   const value = { order_id: order.midtransOrderId, status_code: '200', gross_amount: '10000.00', transaction_status: 'settlement', ...changes };
-  value.signature_key = createHash('sha512').update(`${value.order_id}${value.status_code}${value.gross_amount}${process.env.MIDTRANS_SIGNATURE_SECRET}`).digest('hex');
+  value.signature_key = createHash('sha512').update(`${value.order_id}${value.status_code}${value.gross_amount}${process.env.MIDTRANS_SERVER_KEY}`).digest('hex');
   return value;
 }
 function remoteFetch(b, changes = {}, status = 200) {
@@ -207,7 +208,7 @@ test('capabilities require both configured credentials and flag without provider
   const b = boundary();
   global.fetch = async () => assert.fail('No provider readiness check');
   assert.deepEqual(await b.controller.capabilities(request(), response()), { data: { paymentsEnabled: true } });
-  for (const name of ['MIDTRANS_SERVER_KEY', 'MIDTRANS_SIGNATURE_SECRET']) {
+  for (const name of ['MIDTRANS_SERVER_KEY']) {
     const saved = process.env[name];
     for (const value of [undefined, '', '   ']) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
@@ -221,7 +222,7 @@ test('capabilities require both configured credentials and flag without provider
 
 test('missing either credential rejects create and notification before session, DB or provider', async t => {
   sandbox(t);
-  for (const name of ['MIDTRANS_SERVER_KEY', 'MIDTRANS_SIGNATURE_SECRET']) {
+  for (const name of ['MIDTRANS_SERVER_KEY']) {
     const saved = process.env[name];
     delete process.env[name];
     const b = boundary();
@@ -308,13 +309,16 @@ test('order validation rejects extra prices, empty key and aggregate quantity be
   assert.equal(b.state().orders.length, 0);
 });
 
-test('ordinary SHA512 accepts only signature secret and rejects server key, HMAC and invalid fields', async t => {
+test('Midtrans server-key SHA512 accepts valid notifications and rejects invalid signatures', async t => {
   const b = await created(t), row = b.state().orders[0], calls = remoteFetch(b);
   const valid = notification(row);
   const message = `${valid.order_id}${valid.status_code}${valid.gross_amount}`;
-  const hmac = createHmac('sha512', process.env.MIDTRANS_SIGNATURE_SECRET).update(`${message}${process.env.MIDTRANS_SIGNATURE_SECRET}`).digest('hex');
-  const serverSigned = createHash('sha512').update(`${message}${process.env.MIDTRANS_SERVER_KEY}`).digest('hex');
-  for (const bad of [{ ...valid, signature_key: serverSigned }, null, [], { ...valid, signature_key: [] }, { ...valid, signature_key: 'z'.repeat(128) }, { ...valid, signature_key: 'a'.repeat(126) }, { ...valid, signature_key: hmac }, notification(row, { gross_amount: '10000.01' }), notification(row, { gross_amount: '1e4' }), notification(row, { transaction_status: [] }), notification(row, { status_code: 200 }), notification(row, { currency: 'USD' }), notification(row, { fraud_status: 'unknown' }), notification({ midtransOrderId: randomUUID() })]) {
+  const legacySigned = createHash('sha512').update(`${message}${'legacy-secret-not-server-key'}`).digest('hex');
+  await assert.rejects(b.controller.notification({ ...valid, signature_key: legacySigned }), badStatus(401));
+  for (const invalidSignature of [undefined, [], '0'.repeat(128), 'z'.repeat(128), 'a'.repeat(126)]) {
+    await assert.rejects(b.controller.notification({ ...valid, signature_key: invalidSignature }), badStatus(401));
+  }
+  for (const bad of [null, [], notification(row, { gross_amount: '10000.01' }), notification(row, { gross_amount: '1e4' }), notification(row, { transaction_status: [] }), notification(row, { status_code: 200 }), notification(row, { currency: 'USD' }), notification(row, { fraud_status: 'unknown' }), notification({ midtransOrderId: randomUUID() })]) {
     await assert.rejects(b.controller.notification(bad), badStatus(400));
   }
   assert.equal(calls(), 0);
@@ -322,6 +326,42 @@ test('ordinary SHA512 accepts only signature secret and rejects server key, HMAC
   assert.equal(b.state().orders[0].paymentStatus, 'settlement');
   assert.equal(b.state().orders[0].status, 'confirmed');
   assert.equal(b.state().events.length, 1);
+});
+
+test('Midtrans documentation signature example is accepted', async t => {
+  sandbox(t);
+  const b = await created(t), row = b.state().orders[0];
+  row.midtransOrderId = '1111';
+  row.orderTotal = 100000;
+  global.fetch = async url => {
+    assert.equal(url, 'https://api.sandbox.midtrans.com/v2/1111/status');
+    return new Response(JSON.stringify({ order_id: '1111', status_code: '200', gross_amount: '100000.00', currency: 'IDR', transaction_status: 'settlement' }), { status: 200 });
+  };
+  process.env.MIDTRANS_SERVER_KEY = 'askvnoibnosifnboseofinbofinfgbiufglnbfg';
+  const result = await b.controller.notification({ order_id: '1111', status_code: '200', gross_amount: '100000.00', transaction_status: 'settlement', signature_key: 'edc076b21793ebe3e17926350f5b8ae67d902fe657b3d0aa31b932d5c127e2375d308a2bc94f3265ac2d80a1f181a79b997ac178a236fcff35af263fc4d4c231' });
+  assert.deepEqual(result, { ok: true });
+  assert.equal(b.state().orders[0].paymentStatus, 'settlement');
+});
+
+test('Snap notification override is opt-in per transaction and omitted by default', async t => {
+  sandbox(t);
+  const notificationUrl = 'https://notifications.example.com/api/v1/chat/orders/notification';
+  process.env.MIDTRANS_NOTIFICATION_URL = notificationUrl;
+  const b = boundary();
+  let header;
+  snapFetch(b, async (_url, options) => {
+    header = options.headers['X-Override-Notification'];
+    return new Response(JSON.stringify({ token: randomUUID(), redirect_url: 'https://app.sandbox.midtrans.com/snap/v2/vtweb/demo' }), { status: 201 });
+  });
+  await b.controller.create(await confirmedInput(b, body()), request(), response());
+  assert.equal(header, notificationUrl);
+});
+
+test('invalid notification override fails closed at API startup', async t => {
+  sandbox(t);
+  process.env.MIDTRANS_NOTIFICATION_URL = 'http://127.0.0.1:3001/api/v1/chat/orders/notification';
+  const b = boundary();
+  assert.throws(() => b.controller.onModuleInit(), /Invalid MIDTRANS_NOTIFICATION_URL/);
 });
 
 test('remote status errors and identity, amount, currency or field mismatch fail closed', async t => {
@@ -432,7 +472,7 @@ test('anonymous notification flood cannot exhaust customer or signed provider bu
   const calls = remoteFetch(b);
   for (let i = 0; i < 2002; i++) {
     const invalid = i % 2 ? { ...valid, signature_key: '0'.repeat(128) } : { ...valid, signature_key: undefined };
-    await assert.rejects(b.controller.notification(invalid), badStatus(i < 2000 ? 400 : 429));
+    await assert.rejects(b.controller.notification(invalid), badStatus(i < 2000 ? 401 : 429));
   }
   assert.equal(calls(), 0);
   assert.ok((await b.controller.status(row.id, request(), response())).data);

@@ -78,7 +78,7 @@ Bagaimana customer membaca order tanpa membuat akun? Create order aktif selalu m
 
 ### Slide 27: Riwayat pembayaran mencatat perubahan status
 
-Mengapa status pembayaran memerlukan tabel riwayat? Satu Order punya nol atau banyak OrderPaymentEvent yang terikat FK tenant dan order_id, berisi from_status, to_status, serta waktu; contoh pending ke settlement hanya sah sesudah server memverifikasi signature, nominal, dan Status API sandbox. Server Key dipakai untuk API, Signature Secret Key terpisah untuk SHA512 biasa tanpa HMAC atau fallback, dan status beserta event commit bersama tanpa efek duplikat atau penurunan settlement, sementara redirect browser bukan bukti lunas.
+Mengapa status pembayaran memerlukan tabel riwayat? Satu Order punya nol atau banyak OrderPaymentEvent yang terikat FK tenant dan order_id, berisi from_status, to_status, serta waktu; contoh pending ke settlement hanya sah sesudah server memverifikasi signature, nominal, dan Status API sandbox. Server Key dipakai untuk Basic Auth dan signature SHA512 sesuai formula Midtrans; status beserta event commit bersama tanpa efek duplikat atau penurunan settlement, sementara redirect browser bukan bukti lunas.
 
 ### Slide 28: FAQ punya dokumen, versi, dan potongan teks
 

@@ -8,7 +8,7 @@ export function paymentsEnabled(): boolean {
 }
 
 export function paymentsConfigured(): boolean {
-  return paymentsEnabled() && Boolean(process.env.MIDTRANS_SERVER_KEY?.trim() && process.env.MIDTRANS_SIGNATURE_SECRET?.trim());
+  return paymentsEnabled() && Boolean(process.env.MIDTRANS_SERVER_KEY?.trim());
 }
 
 export class PaymentsDisabledException extends ServiceUnavailableException {

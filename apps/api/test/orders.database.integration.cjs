@@ -20,14 +20,13 @@ test('local chat order confirmation creates one PostgreSQL order and verified pa
   await new Promise(resolve => probe.close(resolve));
   const origin = `http://127.0.0.1:${port}`;
   const originalEnv = { ...process.env }, originalFetch = global.fetch;
-  const serverKey = `test-${randomUUID()}`, signatureSecret = `test-${randomUUID()}`;
+  const serverKey = `test-${randomUUID()}`;
   process.env.NODE_ENV = 'test';
   process.env.STAFF_ORIGIN = origin;
   process.env.API_ALLOWED_ORIGINS = origin;
   process.env.PAYMENTS_ENABLED = 'true';
   process.env.MIDTRANS_IS_PRODUCTION = 'false';
   process.env.MIDTRANS_SERVER_KEY = serverKey;
-  process.env.MIDTRANS_SIGNATURE_SECRET = signatureSecret;
   let snapCalls = 0;
   global.fetch = async (url, options) => {
     if (String(url).startsWith(origin)) return originalFetch(url, options);
@@ -83,7 +82,7 @@ test('local chat order confirmation creates one PostgreSQL order and verified pa
 
     const amount = `${created.orderTotal}.00`;
     const notification = { order_id: created.midtransOrderId, status_code: '200', gross_amount: amount, transaction_status: 'settlement' };
-    notification.signature_key = createHash('sha512').update(`${notification.order_id}${notification.status_code}${notification.gross_amount}${signatureSecret}`).digest('hex');
+    notification.signature_key = createHash('sha512').update(`${notification.order_id}${notification.status_code}${notification.gross_amount}${serverKey}`).digest('hex');
     const callback = await fetch(`${base}/chat/orders/notification`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(notification) });
     assert.equal(callback.status, 200);
     const settled = await db.order.findUnique({ where: { id: orderId } });

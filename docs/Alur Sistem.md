@@ -236,9 +236,8 @@ Dua credential punya fungsi berbeda:
 | Nama konfigurasi | Penggunaan |
 | --- | --- |
 | `MIDTRANS_SERVER_KEY` | HTTP Basic dengan bentuk Server Key sebagai username dan password kosong, untuk Snap dan Status API sandbox |
-| `MIDTRANS_SIGNATURE_SECRET` | SHA512 biasa dari penggabungan `order_id + status_code + gross_amount + Signature Secret Key` untuk memeriksa `signature_key` notifikasi |
 
-Tidak memakai HMAC untuk signature notifikasi. Tidak ada fallback Signature Secret Key ke Server Key. Keduanya wajib terkonfigurasi bila pembayaran aktif. Tidak ada nilai credential dalam dokumen ini.
+Signature notifikasi Midtrans memakai SHA512 dari `order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY`, sesuai kontrak provider; bukan HMAC. Server Key yang sama dipakai untuk Basic Auth Snap/Status API. Tidak ada nilai credential dalam dokumen ini.
 
 ```mermaid
 sequenceDiagram
@@ -249,7 +248,7 @@ sequenceDiagram
     participant D as PostgreSQL
     P->>E: POST notifikasi pembayaran
     E->>A: POST chat/orders/notification
-    A->>A: Validasi ukuran/field dan SHA512 Signature Secret
+    A->>A: Validasi ukuran/field dan SHA512 Server Key
     A->>D: Cari order dari midtrans_order_id
     A->>A: Cocokkan nominal desimal terhadap total tersimpan
     A->>S: GET status memakai Basic Server Key

@@ -76,6 +76,7 @@
 .sela-chat-card summary { cursor: pointer; padding-block: 8px; font-weight: 600; }
 .sela-chat-card button,.sela-chat-order-area > button { min-height: 44px; padding: 10px 12px; border: 1px solid var(--senja-rust); border-radius: 8px; background: var(--senja-paper); color: var(--senja-ink); font: inherit; line-height: 1.5; cursor: pointer; white-space: normal; }
 .sela-chat-footer .sela-chat-card { display: grid; gap: 6px; margin-top: 0; padding-top: 8px; }
+.sela-chat-footer .sela-order-draft { min-height: 0; max-height: 160px; overflow-y: auto; }
 .sela-order-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .sela-order-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-block: 5px; border-top: 1px solid #eef1e9; }
 .sela-order-line p { margin: 0; line-height: 1.4; }

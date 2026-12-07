@@ -14,8 +14,8 @@
 | AI | `ChatbotWidget.tsx` -> NestJS `/api/v1/chat/*` -> `apps/assistant` (Agno) -> OpenRouter; API bisnis mengikat tenant/session dan memvalidasi hasil. `agno-v2` bukan runtime chatbot aktif |
 | Pengetahuan | Profil, menu, availability, dan knowledge terpublikasi dibaca lewat tool internal API dengan scope tenant; assistant tidak mengakses SQL/database langsung |
 | Reservasi | Satu meja per reservasi melalui form web atau chatbot; chatbot hanya membuat booking setelah ringkasan terkini dan konfirmasi eksplisit customer lewat kontrol UI |
-| Aksi AI | Tool chatbot dibatasi pada informasi, availability, dan create reservation setelah konfirmasi UI tervalidasi. Tidak dapat melihat/membatalkan booking atau membuat/mengelola pesanan dan pembayaran |
-| Pesanan dan pembayaran | Pesanan dan receipt dikelola melalui halaman web privat di luar chatbot. API menghitung total dari harga database; pembayaran penuh lewat Midtrans Snap (sandbox sampai ada keputusan produksi); status lunas hanya dari notifikasi Midtrans yang terverifikasi |
+| Aksi AI | Chatbot dapat mengusulkan order dari menu dan membuat order setelah konfirmasi UI; reservasi juga hanya dibuat setelah konfirmasi UI. Tidak dapat melihat/membatalkan booking atau memutuskan status pembayaran |
+| Pesanan dan pembayaran | Order dapat dimulai dari chatbot atau web privat. API menghitung total dari harga database; pembayaran penuh lewat Midtrans Snap (sandbox sampai ada keputusan produksi); status lunas hanya dari notifikasi Midtrans yang terverifikasi |
 | Ekstensi | MCP read-only setelah inti stabil; A2A dan fine-tuning bukan syarat MVP |
 
 Keputusan teknis dan batas produk di atas merupakan baseline usulan. Uji awal harus membuktikan kelayakan model gratis dan kapasitas tim sebelum fitur diperluas. Biaya inferensi nol bukan jaminan hosting, database terkelola, domain, atau komputasi juga nol; demo lokal diperbolehkan.
@@ -28,7 +28,7 @@ Customer sulit menemukan informasi restoran dan memastikan meja tersedia tanpa b
 
 ### Nilai produk
 
-Customer mengunjungi website rumah makan seperti biasa: beranda, profil, menu, lokasi/jam buka, serta form reservasi. Chatbot adalah widget opsional untuk informasi restoran, menu, FAQ bersumber, availability read-only, dan create reservation sesudah ringkasan serta konfirmasi kontrol UI. Kontak dikumpulkan di UI privat dan tidak dikirim ke model. Lihat/batal booking tetap melalui receipt privat web; pesanan dan pembayaran tidak dilakukan melalui chatbot. Customer tidak wajib membuka chat. Kegagalan model tidak menghalangi reservasi web.
+Customer mengunjungi website rumah makan seperti biasa: beranda, profil, menu, lokasi/jam buka, serta form reservasi. Chatbot adalah widget opsional untuk informasi restoran, menu, FAQ bersumber, availability read-only, order draft, dan create reservation/order setelah ringkasan serta konfirmasi kontrol UI. Data customer dikumpulkan melalui kontrol privat dan tidak dikirim ke model. Lihat/batal booking tetap melalui receipt privat web; pembayaran tetap diselesaikan melalui Midtrans Snap. Customer tidak wajib membuka chat. Kegagalan model tidak menghalangi reservasi atau order web.
 
 ### Pengguna dan haknya
 
@@ -64,7 +64,7 @@ Angka tersebut adalah target pengujian, bukan klaim bahwa seluruh kemungkinan se
 - Buat reservasi, lihat status, batalkan memakai bukti akses privat.
 - Dashboard owner/staff untuk menu, meja, jam operasional, reservasi, serta pembacaan pesanan dan histori pembayaran sandbox.
 - Website publik dengan navigasi beranda, tentang restoran, menu, lokasi/jam buka, serta reservasi; dapat berupa halaman terpisah atau section beranda sesuai kebutuhan konten.
-- Widget chatbot mendukung tool calling dengan hak terbatas untuk availability dan create reservation. Tidak ada keranjang/order di chat atau akses lihat/batal booking.
+- Widget chatbot mendukung tool calling terbatas untuk availability, proposal order dari menu aktif, dan create reservation. Order hanya dibuat setelah ringkasan terbaru disetujui lewat kontrol UI; tidak ada akses lihat/batal booking.
 - Lihat/batal booking melalui receipt privat web; sesi manajemen dibatasi satu reservasi. Detail privat dan credential booking tidak dikirim ke model.
 - RAG untuk FAQ/kebijakan dengan sumber yang terlihat; developer menyiapkan dan menerbitkan dokumen terkontrol, tanpa editor FAQ di dashboard.
 - Isolasi tenant, validasi backend, anti double booking, idempotency, audit, pembatasan penggunaan.
@@ -74,7 +74,7 @@ Angka tersebut adalah target pengujian, bukan klaim bahwa seluruh kemungkinan se
 
 - Billing SaaS, paket, custom domain, onboarding mandiri, tema per tenant.
 - Banyak outlet dalam UI, stok dan harga berbeda per outlet; migrasi ke entitas Restaurant tunggal menunggu arahan dan otorisasi terpisah.
-- Proposal/pembuatan pesanan dan pembayaran melalui chatbot, serta editor FAQ dashboard.
+- Pembayaran chatbot selain alur Snap yang dimulai setelah order dikonfirmasi, serta editor FAQ dashboard.
 - Ubah jadwal booking, gabung meja, waitlist, deposit reservasi.
 - Chatbot WhatsApp/Telegram atau kanal eksternal lain, email/SMS OTP, notifikasi produksi, delivery, kasir/POS, refund, pembayaran parsial/cicilan, voucher/diskon, pengelolaan pemenuhan pesanan dapur, pembayaran produksi (live).
 - Analitik lanjutan, personalisasi, long-term memory customer.
@@ -89,8 +89,8 @@ MCP read-only boleh ditambahkan setelah semua alur inti dan pengujian keamanan l
 
 Bagian ini memperbarui batas chatbot. Keputusan bertanggal 3 Desember 2026 di bagian akhir dokumen menjadi keputusan terkini jika ada teks lama yang bertentangan.
 
-- **Scope chatbot:** membaca sumber restoran, memeriksa availability, dan membuat reservasi hanya setelah konfirmasi UI terbaru. Tidak ada tool atau action untuk membuat/mengelola pesanan, pembayaran, melihat reservasi, atau membatalkan reservasi.
-- **Kanal web:** form/receipt privat tetap menjadi jalur reservasi. Pesanan dan pembayaran tetap di kanal web privat; tidak menjadi percakapan atau tool chatbot.
+- **Scope chatbot:** membaca sumber restoran, memeriksa availability, menyiapkan order draft dari menu aktif, dan membuat reservasi/order hanya setelah ringkasan terbaru dikonfirmasi lewat UI. Model tidak dapat membuat order atau memulai pembayaran sendiri.
+- **Kanal web:** form/receipt privat tetap menjadi jalur reservasi dan checkout web tetap tersedia. Chatbot boleh mengantar customer ke ringkasan order dan konfirmasi UI; pembayaran selalu dilanjutkan melalui Midtrans Snap.
 - **Batas teknis:** backend memvalidasi tenant, sesi, jam, kapasitas, slot, nonce, idempotency dan transaksi. Availability tidak menahan slot; kegagalan model tidak mematikan form web.
 - **Pembayaran:** sandbox Midtrans tidak memberi persetujuan untuk kredensial live, aktivasi merchant, atau URL notifikasi produksi.
 
@@ -161,7 +161,7 @@ Restoran adalah istilah produk/UI untuk satu brand dan satu lokasi operasional. 
 
 ### Pengalaman chatbot website
 
-Widget **Chat AI** dibuka atas tindakan customer, tidak menutup navigasi/CTA, mendukung keyboard dan mobile. Chatbot mengirim pesan dan riwayat dari `sessionStorage`, menerima respons **streaming SSE** dari OpenRouter melalui `/api/chat`, serta merender **Markdown** secara aman tanpa raw HTML. Tool calling dibatasi ke pemeriksaan availability dan pembuatan reservasi melalui backend; model tidak menerima credential atau data privat reservasi.
+Widget **Chat AI** dibuka atas tindakan customer, tidak menutup navigasi/CTA, mendukung keyboard dan mobile. Chatbot mengirim pesan dan riwayat dari `sessionStorage`, menerima respons **streaming SSE** dari OpenRouter melalui `/api/chat`, serta merender **Markdown** secara aman tanpa raw HTML. Tool calling dibatasi ke pemeriksaan availability, proposal dari menu aktif, dan pembuatan reservasi/order melalui backend setelah konfirmasi UI; model tidak menerima credential atau data privat customer.
 
 ### Alur pengalaman customer
 
@@ -521,9 +521,9 @@ Runtime chatbot aktif memakai service assistant dan API bisnis; model tidak memi
 - **Service assistant (`apps/assistant`)**: menjalankan bounded Agno turn dan tool internal yang diizinkan; OpenRouter dipanggil server-side. `agno-v2` bukan runtime chatbot aktif.
 - **Sumber data**: assistant membaca profil, menu, knowledge, dan availability melalui API internal; tidak menjalankan SQL atau mengakses PostgreSQL langsung.
 
-### Spesifikasi pesanan dan pembayaran web (di luar chatbot)
+### Spesifikasi pesanan web dan chatbot
 
-Cakupan kanal web privat: pesanan makanan dari menu aktif dan tersedia, dengan pembayaran penuh satu kali. Spesifikasi ini bukan wewenang chatbot; tidak ada agent tool atau action order/payment.
+Cakupan order: pesanan makanan dari menu aktif dan tersedia, dengan pembayaran penuh satu kali. Chatbot boleh membentuk draft dan meminta API menyiapkan ringkasan harga; hanya kontrol konfirmasi UI yang boleh memanggil pembuatan order. Harga, total, status order, dan pembayaran tetap ditetapkan backend.
 
 ```mermaid
 sequenceDiagram
@@ -533,7 +533,7 @@ sequenceDiagram
     participant B as API NestJS
     participant D as PostgreSQL
     participant M as Midtrans
-     Note over C,M: Alur pesanan web privat, terpisah dari chatbot
+     Note over C,M: Draft chatbot atau web; order dibuat hanya setelah konfirmasi UI
      C->>W: Isi pesanan melalui UI web privat
     C->>W: Tekan buat pesanan
     W->>B: Item, jumlah, nama, idempotency key (tanpa harga)
@@ -800,7 +800,7 @@ Nama route di bawah merupakan rancangan, bukan kontrak kode yang sudah tersedia.
 | --- | --- | --- |
 | Publik tenant | Profil, menu, availability | Tenant aktif dari slug; tidak ada PII |
 | Chat | Buat sesi, kirim pesan, baca history sesi sendiri | Cookie/session secret; scope tenant dan outlet |
-| Pesanan web privat | Buat pesanan, baca status pesanan milik sesi sendiri | Sesi privat, Origin, idempotency; tenant dari sesi, harga dari database; tidak dipanggil oleh chatbot |
+| Pesanan | Buat pesanan, baca status pesanan milik sesi sendiri | Sesi privat, Origin, idempotency, ringkasan server dan konfirmasi UI; tenant dari sesi, harga dari database; status bayar hanya dari webhook tervalidasi |
 | Notifikasi pembayaran | Terima notifikasi HTTP Midtrans | Tanpa sesi; signature, nominal dan order dikenal; idempotent; non-2xx bila gagal menyimpan |
 | Konfirmasi web | Buat dari detail form tervalidasi, tampilkan, konfirmasi tanpa model | Sesi pemilik, expiry, payload, nonce, idempotency |
 | Reservasi | Buat langsung via form | Rate limit, validasi, konfirmasi dan idempotency |
@@ -903,8 +903,8 @@ Masih perlu ditetapkan saat kickoff: jumlah jam kerja efektif, target host atau 
 
 - Chatbot dapat mengumpulkan detail reservasi secara kontekstual, memeriksa availability dari API, menampilkan ringkasan terkini dan membuat booking melalui tool hanya setelah konfirmasi UI; kontak tetap privat dan tidak masuk ke model/transcript.
 - Beranda, profil, menu, lokasi/jam buka serta form reservasi dapat digunakan tanpa membuka chatbot. Form biasa mendukung buat/lihat/batal, termasuk saat model gagal; keberhasilannya tidak dihitung sebagai bukti keberhasilan alur chatbot.
-- Chat membaca informasi restoran/menu/FAQ dari sumber yang diizinkan, mengecek availability, dan membuat reservasi hanya setelah ringkasan backend dan konfirmasi UI customer. Chat tidak dapat melihat/membatalkan booking atau membuat/mengelola pesanan.
-- Pesanan dan pembayaran, jika masuk deliverable web, diuji melalui kanal web privat; keduanya bukan acceptance chatbot.
+- Chat membaca informasi restoran/menu/FAQ dari sumber yang diizinkan, mengecek availability, menyiapkan order draft dari menu aktif, dan membuat reservasi/order hanya setelah ringkasan backend terbaru dan konfirmasi UI customer. Chat tidak dapat melihat/membatalkan booking atau memutuskan status pembayaran.
+- Pesanan dari web dan chatbot sama-sama diuji; alur chatbot mencakup draft tanpa mutasi, konfirmasi UI, create idempotent, Snap, dan status dari webhook tervalidasi.
 - Konfirmasi eksplisit pada form web menghasilkan tepat satu reservasi; retry yang sama memulihkan receipt tanpa booking tambahan.
 - Dua tenant dalam pengujian tidak saling mengakses data, termasuk sesi chat, dokumen dan proposal.
 - Tes PostgreSQL nyata membuktikan tidak ada overlap untuk satu meja dan interval sama.
@@ -915,7 +915,7 @@ Masih perlu ditetapkan saat kickoff: jumlah jam kerja efektif, target host atau 
 
 ## Addendum implementasi: migrasi chatbot ke Agno V2
 
-Bagian ini menyatukan keputusan migrasi runtime chatbot dengan PRD MVP. Keputusan scope tertanggal pada bagian akhir dokumen memperbarui batas aksi reservasi chatbot; backend tetap pemilik seluruh validasi dan perubahan status.
+Bagian ini menyatukan keputusan migrasi runtime chatbot dengan PRD MVP. Keputusan scope tertanggal pada bagian akhir dokumen memperbarui batas aksi chatbot untuk reservasi dan order; backend tetap pemilik seluruh validasi dan perubahan status.
 
 ### Tujuan migrasi
 
@@ -1043,11 +1043,11 @@ Migrasi tidak mengubah schema bisnis, data reservasi, form reservasi, dashboard,
 - Pertanyaan profil, menu, harga, jam buka dan FAQ memanggil tool yang sesuai.
 - Dua tenant tidak dapat membaca menu, profil, FAQ, session atau context tenant lain.
 - Hanya published/current revision knowledge yang dapat masuk ke response.
-- Agent tidak mempunyai tool tulis umum. Satu-satunya tool write yang diizinkan adalah create reservation dengan konteks konfirmasi UI yang valid; tidak ada tool order, pembayaran, lihat/batal reservasi, atau admin.
+- Model tidak mempunyai tool untuk membuat order, memulai pembayaran, melihat/membatalkan reservasi, atau mengakses admin. Order draft berasal dari menu backend; endpoint create order hanya dipanggil UI setelah customer mengonfirmasi ringkasan final.
 - Response invalid, tool invalid, timeout, 429 dan provider failure menghasilkan fallback aman.
 - Action valid dirender sebagai button kontekstual; action invalid tidak dirender dan tidak dieksekusi.
 - Email, nomor telepon, token, cookie dan detail reservasi privat tidak masuk ke payload model/transcript setelah masking atau dialihkan ke form.
-- Retry atau request paralel tidak menghasilkan reservasi ganda; hanya turn dengan konfirmasi UI tervalidasi yang boleh menjalankan create reservation.
+- Retry atau request paralel tidak menghasilkan reservasi/order ganda; create reservation memerlukan konfirmasi UI tervalidasi dan create order memerlukan konfirmasi ringkasan berumur pendek.
 - Rollback ke runtime lama dapat dilakukan dengan konfigurasi tanpa migrasi data.
 
 ### Bukti verifikasi migrasi
@@ -1086,8 +1086,20 @@ Keputusan ini menggantikan bagian PRD sebelumnya yang melarang tool calling atau
 - Chatbot mengumpulkan tanggal, jam, jumlah tamu, nama, dan nomor telepon. Nama serta nomor telepon wajib; email opsional bila didukung aturan backend. Data kontak dimasukkan melalui kontrol privat UI dan tidak dikirim ke model atau transcript.
 - Bila detail belum lengkap atau ambigu, assistant bertanya secara kontekstual dan tidak memanggil create. Availability dapat menawarkan alternatif dari backend; slot tidak ditahan atau dipilih otomatis.
 - Sebelum create, UI menampilkan ringkasan terstruktur dari proposal backend yang terikat pada versi detail terbaru. Perubahan detail menginvalidasi proposal. Hanya tindakan eksplisit customer pada kontrol konfirmasi UI yang berwenang mengirim create; teks chat atau klaim model bukan konfirmasi.
-- Chatbot hanya boleh membuat reservasi. Lihat/batal booking tetap melalui receipt privat web; pesanan dan pembayaran tidak dilakukan melalui chatbot.
+- Chatbot boleh membuat reservasi dan pesanan. Lihat/batal booking tetap melalui receipt privat web. Order harus melewati ringkasan server dan konfirmasi eksplisit kontrol UI; backend baru membuat order sesudahnya, lalu customer menyelesaikan pembayaran lewat Snap.
 - Kegagalan model tidak menghalangi form reservasi web. Keberhasilan create harus berasal dari respons backend/receipt, bukan teks model.
 - Perubahan dan pembatalan setelah booking berada di luar scope chatbot dan dilakukan melalui receipt privat web. Receipt yang ada mendukung pembatalan; perubahan jadwal belum tersedia dan harus ditangani sebagai pekerjaan terpisah.
 - Nomor telepon dinormalisasi ringan (spasi/tanda hubung dihapus; awalan `0`, `62`, atau `+62` dinormalisasi) sebelum dikirim ke backend. Validasi final tetap di backend. Nomor tidak boleh muncul pada prompt, tool arguments, respons tool, transcript, atau history chat.
 - Widget selalu menampilkan link kecil untuk form reservasi web. Setelah dua kegagalan chatbot berturut-turut (tool gagal atau intent tidak dipahami), widget menampilkan otomatis opsi isi form manual. Keberhasilan chatbot mengatur ulang hitungan kegagalan.
+
+## Keputusan perubahan scope: order melalui chatbot (7 Desember 2026)
+
+Keputusan ini memperluas scope chatbot yang sebelumnya hanya mengizinkan create reservation. Keputusan ini menggantikan larangan order chatbot di bagian sebelumnya; aturan reservasi tetap berlaku.
+
+- Assistant membaca menu aktif dan hanya membuat proposal draft berisi item menu yang cocok, kuantitas valid, dan harga yang berasal dari backend. Model tidak memiliki tool untuk membuat order atau memulai pembayaran.
+- UI menampilkan ringkasan terstruktur yang disiapkan server: item, kuantitas, harga satuan, subtotal, dan total. Backend saat ini tidak menerapkan pajak atau ongkir; UI tidak boleh menambahkan atau mengarangnya.
+- Setelah customer menekan kontrol konfirmasi pada ringkasan terbaru, UI mengirim permintaan create dengan konfirmasi berumur pendek yang terikat pada sesi dan payload. Create memvalidasi ulang menu/harga, memakai idempotency, menyimpan order, dan baru kemudian meminta sesi Midtrans Snap.
+- Teks chat, tool proposal, atau flag `confirmed=true` dari model bukan persetujuan. Tanpa konfirmasi UI valid, backend menolak create. Perubahan item, kuantitas, nama, atau total menginvalidasi konfirmasi sebelumnya.
+- Snap token/URL hanya diberikan ke UI setelah order tersimpan. Status pembayaran berubah hanya berdasarkan notifikasi Midtrans terverifikasi; callback browser tidak membuktikan pembayaran.
+- Order tetap terikat pada tenant dan sesi privat. Data pemesan tidak dikirim ke model atau transcript. Retry memakai payload dan idempotency key yang sama; refresh tidak boleh membuat order duplikat.
+- Scope ini tidak menambahkan pajak, ongkir, delivery/pickup, diskon, refund, atau metode pembayaran baru. Checkout web tetap tersedia dan memakai aturan backend yang sama.

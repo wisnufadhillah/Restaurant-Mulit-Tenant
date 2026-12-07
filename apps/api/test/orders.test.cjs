@@ -14,25 +14,31 @@ const badStatus = status => error => error.getStatus?.() === status;
 
 function boundary(options = {}) {
   const controller = Object.create(OrdersController.prototype);
+  controller.logger = { log() {} };
   const session = { id: sessionId, tenantId, slug: 'another-restaurant' };
   controller.sessions = { async readForOrders(value) { assert.equal(value, token); return session; } };
   controller.customerLimiter = new ReservationLimiter();
   controller.notificationIngressLimiter = new ReservationLimiter();
   controller.providerLimiter = new ReservationLimiter();
-  let state = { orders: [], events: [] }, tail = Promise.resolve(), inTransaction = false;
+  let state = { orders: [], confirmations: [], events: [] }, tail = Promise.resolve(), inTransaction = false;
   let transactions = 0, menuReads = 0;
   function store(next) {
     const match = (row, where) => Object.entries(where).every(([key, value]) => row[key] === value);
     return {
       $executeRaw: async () => {},
       chatSession: { findFirst: async ({ where }) => { assert.equal(where.tenantId, session.tenantId); assert.equal(where.tenant.status, 'active'); return options.inactive ? null : { id: session.id }; } },
-      menuItem: { findMany: async ({ where }) => { menuReads++; assert.equal(where.tenantId, session.tenantId); return options.menuMissing ? [] : [{ id: menuId, name: 'Menu Demo', price: 5000 }]; } },
+       menuItem: { findMany: async ({ where }) => { menuReads++; assert.equal(where.tenantId, session.tenantId); return options.menuMissing ? [] : [{ id: menuId, name: options.menuName ?? 'Menu Demo', price: options.menuPrice ?? 5000 }]; } },
       order: {
         findUnique: async ({ where }) => next.orders.find(row => where.tenantId_idempotencyKey ? row.tenantId === where.tenantId_idempotencyKey.tenantId && row.idempotencyKey === where.tenantId_idempotencyKey.idempotencyKey : match(row, where)) ?? null,
         findUniqueOrThrow: async ({ where }) => { const row = next.orders.find(row => match(row, where)); assert.ok(row); return structuredClone(row); },
         findFirst: async ({ where }) => next.orders.find(row => match(row, where)) ?? null,
         create: async ({ data }) => { const row = { id: randomUUID(), snapToken: null, redirectUrl: null, status: 'pending', ...data }; next.orders.push(row); return row; },
         updateMany: async ({ where, data }) => { if (options.failSave && data.snapToken) throw new Error('Synthetic persistence failure'); let count = 0; for (const row of next.orders) if (match(row, where)) { Object.assign(row, data); count++; } return { count }; },
+      },
+      orderConfirmation: {
+        create: async ({ data }) => { const row = { id: randomUUID(), consumedAt: null, ...data }; next.confirmations.push(row); return row; },
+        findUnique: async ({ where }) => next.confirmations.find(row => match(row, where)) ?? null,
+        updateMany: async ({ where, data }) => { let count = 0; for (const row of next.confirmations) if (match(row, where)) { Object.assign(row, data); count++; } return { count }; },
       },
       orderPaymentEvent: { create: async ({ data }) => { if (options.failAudit) throw new Error('Synthetic audit failure'); next.events.push(data); } },
     };
@@ -113,8 +119,12 @@ async function created(t, options) {
   sandbox(t);
   const b = boundary(options);
   snapFetch(b);
-  await b.controller.create(body(), request(), response());
+  await b.controller.create(await confirmedInput(b, body()), request(), response());
   return b;
+}
+async function confirmedInput(b, input) {
+  const quote = await b.controller.confirmation(input, request(), response());
+  return { ...input, confirmationToken: quote.data.confirmationToken };
 }
 
 test('payments flag defaults enabled, rejects invalid settings and disabled writes touch no session, DB or provider', async t => {
@@ -140,7 +150,40 @@ test('payments flag defaults enabled, rejects invalid settings and disabled writ
   await assert.rejects(b.controller.notification({}), disabled);
   assert.equal(b.transactions(), 0);
   assert.equal(b.menuReads(), 0);
-  assert.deepEqual(b.state(), { orders: [], events: [] });
+  assert.deepEqual(b.state(), { orders: [], confirmations: [], events: [] });
+});
+
+test('server order confirmation returns a priced quote without creating an order or starting Snap', async t => {
+  sandbox(t);
+  const b = boundary(), calls = snapFetch(b), input = body();
+  const quote = await b.controller.confirmation(input, request(), response());
+  assert.equal(quote.data.items[0].name, 'Menu Demo');
+  assert.equal(quote.data.items[0].quantity, 2);
+  assert.equal(quote.data.items[0].subtotal, 10000);
+  assert.equal(quote.data.total, 10000);
+  assert.match(quote.data.confirmationToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(b.state().orders.length, 0);
+  assert.equal(b.state().confirmations.length, 1);
+  assert.equal(calls(), 0);
+  await assert.rejects(b.controller.create(input, request(), response()), badStatus(400));
+});
+
+test('expired order confirmation is rejected before order creation or Snap dispatch', async t => {
+  sandbox(t);
+  const b = boundary(), calls = snapFetch(b), input = await confirmedInput(b, body());
+  b.state().confirmations[0].expiresAt = new Date(Date.now() - 1);
+  await assert.rejects(b.controller.create(input, request(), response()), badStatus(409));
+  assert.equal(b.state().orders.length, 0);
+  assert.equal(calls(), 0);
+});
+
+test('changed menu quote invalidates the confirmed order summary', async t => {
+  sandbox(t);
+  const options = {}, b = boundary(options), calls = snapFetch(b), input = await confirmedInput(b, body());
+  options.menuPrice = 6000;
+  await assert.rejects(b.controller.create(input, request(), response()), badStatus(409));
+  assert.equal(b.state().orders.length, 0);
+  assert.equal(calls(), 0);
 });
 
 test('disabled payments retain tenant and session scoped status reads and authenticated capabilities without key', async t => {
@@ -197,31 +240,31 @@ test('missing either credential rejects create and notification before session, 
 test('durable order intent replays canonical payload without menu revalidation or second Snap call', async t => {
   sandbox(t);
   const b = boundary(), calls = snapFetch(b), input = body();
-  const first = await b.controller.create(input, request(), response());
-  const retry = await b.controller.create({ ...input, customerName: ' Tamu Demo ', items: [{ id: menuId, quantity: 1 }, { id: menuId, quantity: 1 }] }, request(), response());
+  const confirmed = await confirmedInput(b, input);
+  const first = await b.controller.create(confirmed, request(), response());
+  const retry = await b.controller.create({ ...confirmed, customerName: ' Tamu Demo ', items: [{ id: menuId, quantity: 1 }, { id: menuId, quantity: 1 }] }, request(), response());
   assert.deepEqual(retry, first);
   assert.equal(calls(), 1);
-  assert.equal(b.menuReads(), 1);
+  assert.equal(b.menuReads(), 2);
   assert.equal(b.state().orders.length, 1);
   assert.equal(b.state().orders[0].snapCreationState, 'ready');
   assert.ok(first.data.snapToken);
   for (const change of [{ customerName: 'Other Guest' }, { items: [{ id: menuId, quantity: 1 }] }]) {
-    await assert.rejects(b.controller.create({ ...input, ...change }, request(), response()), badStatus(409));
+    await assert.rejects(b.controller.create({ ...confirmed, ...change }, request(), response()), badStatus(409));
   }
   b.session.id = randomUUID();
-  await assert.rejects(b.controller.create(input, request(), response()), badStatus(403));
+  await assert.rejects(b.controller.create(confirmed, request(), response()), badStatus(403));
   b.session.id = sessionId;
   b.session.tenantId = randomUUID();
   assert.equal((await b.controller.status(first.data.id, request(), response())).data, null);
-  await b.controller.create(input, request(), response());
-  assert.equal(b.state().orders.length, 2);
-  assert.equal(calls(), 2);
-  assert.notEqual(b.state().orders[0].midtransOrderId, b.state().orders[1].midtransOrderId);
+  await assert.rejects(b.controller.create(confirmed, request(), response()), badStatus(409));
+  assert.equal(b.state().orders.length, 1);
+  assert.equal(calls(), 1);
 });
 
 test('parallel same-key requests claim one Snap dispatch without transaction across HTTP', async t => {
   sandbox(t);
-  const b = boundary(), input = body();
+  const b = boundary(), input = await confirmedInput(b, body());
   let release, entered;
   const gate = new Promise(resolve => { release = resolve; });
   const started = new Promise(resolve => { entered = resolve; });
@@ -239,7 +282,7 @@ test('parallel same-key requests claim one Snap dispatch without transaction acr
 test('uncertain Snap outcome, invalid redirect and failed persistence never trigger second charge', async t => {
   sandbox(t);
   for (const mode of ['timeout', 'http-error', 'bad-json', 'bad-host', 'credentials', 'live-host', 'port', 'persist']) {
-    const b = boundary({ failSave: mode === 'persist' }), input = body();
+    const b = boundary({ failSave: mode === 'persist' }), input = await confirmedInput(b, body());
     const calls = snapFetch(b, () => {
       if (mode === 'timeout') throw new Error('Synthetic timeout');
       if (mode === 'http-error') return new Response('{}', { status: 500 });
@@ -259,7 +302,7 @@ test('order validation rejects extra prices, empty key and aggregate quantity be
   sandbox(t);
   const b = boundary(), calls = snapFetch(b);
   for (const input of [{ ...body(), price: 1 }, { ...body(), idempotencyKey: '' }, { ...body(), items: [{ id: menuId, quantity: 20 }, { id: menuId, quantity: 1 }] }, { ...body(), items: [null] }, { ...body(), items: [{ id: 'invalid', quantity: 1 }] }]) {
-    await assert.rejects(b.controller.create(input, request(), response()), badStatus(400));
+    await assert.rejects(b.controller.confirmation(input, request(), response()), badStatus(400));
   }
   assert.equal(calls(), 0);
   assert.equal(b.state().orders.length, 0);
@@ -299,13 +342,13 @@ test('capture accepts omitted fraud status; fraud deny never settles', async t =
   sandbox(t);
   for (const [fraud, expected] of [[undefined, 'settlement'], ['accept', 'settlement'], ['challenge', 'pending'], ['deny', 'deny']]) {
     const b = boundary(); snapFetch(b);
-    await b.controller.create(body(), request(), response());
+    await b.controller.create(await confirmedInput(b, body()), request(), response());
     remoteFetch(b, { transaction_status: 'capture', fraud_status: fraud });
     await b.controller.notification(notification(b.state().orders[0], { transaction_status: 'capture', fraud_status: fraud }));
     assert.equal(b.state().orders[0].paymentStatus, expected);
   }
   const b = boundary(); snapFetch(b);
-  await b.controller.create(body(), request(), response());
+  await b.controller.create(await confirmedInput(b, body()), request(), response());
   remoteFetch(b);
   await assert.rejects(b.controller.notification(notification(b.state().orders[0], { fraud_status: 'deny' })), badStatus(400));
   assert.equal(b.state().events.length, 0);
@@ -353,7 +396,7 @@ test('Snap result persists even if session expires during HTTP, without exposing
     b.controller.sessions.readForOrders = async () => { const error = new Error('Expired session'); error.getStatus = () => 403; throw error; };
     return new Response(JSON.stringify({ token: randomUUID(), redirect_url: 'https://app.sandbox.midtrans.com/snap/demo' }), { status: 201 });
   });
-  await assert.rejects(b.controller.create(input, request(), response()), badStatus(403));
+  await assert.rejects(b.controller.create(await confirmedInput(b, input), request(), response()), badStatus(403));
   assert.equal(b.state().orders[0].snapCreationState, 'ready');
   assert.ok(b.state().orders[0].snapToken);
 });
@@ -369,6 +412,7 @@ test('audit failure rolls back status and returns non-success for provider retry
 
 test('orders enforce Origin, no-store, active owner and bounded rate limits; same-origin GET may omit Origin', async t => {
   const b = await created(t), id = b.state().orders[0].id;
+  b.controller.customerLimiter = new ReservationLimiter();
   const res = response();
   assert.ok((await b.controller.status(id, request({ origin: undefined }), res)).data);
   assert.equal(res.headers['Cache-Control'], 'no-store');
@@ -377,10 +421,10 @@ test('orders enforce Origin, no-store, active owner and bounded rate limits; sam
   }
   await assert.rejects(b.controller.create(body(), request({ origin: undefined }), response()), badStatus(403));
   await assert.rejects(b.controller.create(body(), request({ 'content-type': 'text/plain' }), response()), badStatus(403));
-  for (let i = 0; i < 58; i++) await b.controller.status(id, request(), response());
+  for (let i = 0; i < 59; i++) await b.controller.status(id, request(), response());
   await assert.rejects(b.controller.status(id, request(), response()), badStatus(429));
   const inactive = boundary({ inactive: true });
-  await assert.rejects(inactive.controller.create(body(), request(), response()), badStatus(403));
+  await assert.rejects(inactive.controller.confirmation(body(), request(), response()), badStatus(403));
 });
 
 test('anonymous notification flood cannot exhaust customer or signed provider budgets', async t => {
@@ -393,7 +437,7 @@ test('anonymous notification flood cannot exhaust customer or signed provider bu
   assert.equal(calls(), 0);
   assert.ok((await b.controller.status(row.id, request(), response())).data);
   const creates = snapFetch(b);
-  await b.controller.create(body(), request(), response());
+  await b.controller.create(await confirmedInput(b, body()), request(), response());
   assert.equal(creates(), 1);
   remoteFetch(b);
   assert.deepEqual(await b.controller.notification(valid), { ok: true });

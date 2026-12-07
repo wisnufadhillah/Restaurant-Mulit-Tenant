@@ -3,7 +3,7 @@ import { ChatSessionsService } from "./chat-sessions.service";
 import { chatCookie } from "./chat-session.controller";
 import { StaffController, StaffRequest, StaffResponse } from "../auth/staff.controller";
 import { StaffService } from "../auth/staff.service";
-import { validatedChatActions, validatedChatCards } from "./chat-cards";
+import { orderActionMatchesRequest, validatedChatActions, validatedChatCards } from "./chat-cards";
 import { MenuService } from "../menu/menu.service";
 
 export function redactChat(message: string) {
@@ -86,16 +86,15 @@ export class ChatMessageController {
     entry.count++; entry.busy = true; this.turns.set(session.id, entry);
     const safeMessage = reservationContext ? `Customer mengonfirmasi reservasi ${reservationContext.date} pukul ${reservationContext.time} untuk ${reservationContext.partySize} tamu.` : redactChat(body.message.trim());
     try {
-      if (!reservationContext && !isReservationRequest(safeMessage) && /\b(?:pesan|pesen|memesan|order|siapkan|tambahkan|ambilkan)\b/i.test(safeMessage)) {
-        const message = "Pesanan makanan tidak diproses lewat chatbot. Gunakan halaman web privat restoran untuk pesanan; chatbot ini melayani informasi dan reservasi.";
-        await this.sessions.append(token, session.slug, [{ role: "user", content: safeMessage }, { role: "assistant", content: message }]);
-        return { status: "partial", message, cards: [], actions: [], input: safeMessage, attempted_requests: 0, diagnostics: [] };
-      }
       const context = await this.sessions.context(token, session.slug), history = await this.sessions.history(token, session.slug);
       const result = await this.transport.send({ message: safeMessage, tenantSlug: session.slug, sessionId: context.sessionId, context: context.context, history, ...(reservationContext ? { reservationContext: { ...reservationContext, idempotencyKey: typeof reservationContext.idempotencyKey === "string" ? reservationContext.idempotencyKey : "" } } : {}) });
       await this.sessions.assertActive(session.id, session.slug);
       const cards = ["ok", "partial"].includes(result.status) ? validatedChatCards(result.cards ?? []) : [];
-      const message = redactChat(result.message), actions = ["ok", "partial", "unavailable", "timeout"].includes(result.status) ? validatedChatActions(result.actions ?? []) : [];
+      let message = redactChat(result.message), actions = ["ok", "partial", "unavailable", "timeout"].includes(result.status) ? validatedChatActions(result.actions ?? []) : [];
+      if (actions.some(action => action.type === "order" && !orderActionMatchesRequest(action, safeMessage, history, cards))) {
+        message = "Saya belum bisa mencocokkan menu yang diminta dengan katalog aktif. Silakan pilih menu yang tersedia.";
+        actions = actions.filter(action => action.type !== "order");
+      }
       await this.sessions.append(token, session.slug, [{ role: "user", content: safeMessage }, { role: "assistant", content: message }]);
       if (result.reservation && result.status === "ok") {
         const { creatorToken, managementToken, idempotencyKey, ...rawReceipt } = result.reservation;

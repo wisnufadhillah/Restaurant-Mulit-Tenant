@@ -21,6 +21,7 @@ model Tenant {
   menuUploads MenuUpload[]
   orders Order[]
   chatSessions ChatSession[]
+  orderConfirmations OrderConfirmation[]
   reservationCreatorSessions ReservationCreatorSession[]
   knowledgeDocuments KnowledgeDocument[]
   @@map("tenants")
@@ -142,6 +143,7 @@ model Order {
   redirectUrl String? @map("redirect_url")
   idempotencyKey String @map("idempotency_key")
   requestHash String? @map("request_hash")
+  confirmationHash String? @unique @map("confirmation_hash")
   snapCreationState String @default("unknown") @map("snap_creation_state")
   paymentEvents OrderPaymentEvent[]
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -164,6 +166,23 @@ model OrderPaymentEvent {
   @@map("order_payment_events")
 }
 
+model OrderConfirmation {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  chatSessionId String @map("chat_session_id") @db.Uuid
+  chatSession ChatSession @relation(fields: [tenantId, chatSessionId], references: [tenantId, id], onDelete: Restrict)
+  nonceHash String @unique @map("nonce_hash")
+  requestHash String @map("request_hash") @db.Char(64)
+  quoteHash String @map("quote_hash") @db.Char(64)
+  idempotencyKey String @map("idempotency_key")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([tenantId, chatSessionId, expiresAt])
+  @@map("order_confirmations")
+}
+
 model ChatSession {
   id String @id @default(uuid()) @db.Uuid
   tenantId String @map("tenant_id") @db.Uuid
@@ -173,6 +192,7 @@ model ChatSession {
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
   history Json
   orders Order[]
+  orderConfirmations OrderConfirmation[]
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@unique([tenantId, id])
   @@index([tenantId, expiresAt])

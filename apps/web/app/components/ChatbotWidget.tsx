@@ -7,7 +7,7 @@ import ChatReservationForm, { type ChatReservationAction } from "./ChatReservati
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
-  action?: ChatAction;
+  actions?: ChatAction[];
 }
 
 interface NavigateAction {
@@ -17,10 +17,25 @@ interface NavigateAction {
   target: "#reservasi";
 }
 
-type ChatAction = ChatReservationAction | NavigateAction;
+interface OrderAction {
+  type: "order";
+  id: string;
+  label: string;
+  itemId: string;
+  itemName: string;
+  unitPrice: number;
+  quantity: number;
+}
+
+type ChatAction = ChatReservationAction | NavigateAction | OrderAction;
+interface OrderLine { id: string; name: string; price: number; quantity: number; }
+interface OrderQuote { confirmationToken: string; expiresAt: string; items: (OrderLine & { subtotal: number })[]; total: number; }
+interface OrderRecord { id: string; code: string; orderTotal: number; paymentStatus: string; redirectUrl?: string; }
 
 const CHAT_HISTORY_KEY = "chatbot_history_v1";
+const CHAT_ORDER_DRAFT_KEY = "chatbot_order_draft_v1";
 const MAX_STORED_MESSAGES = 40;
+const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 function safeChatText(value: string) {
   return value.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[kontak disamarkan]").replace(/\+?\d[\d ()-]{6,}\d/g, candidate => /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : "[nomor disamarkan]");
 }
@@ -28,7 +43,11 @@ function safeChatText(value: string) {
 function chatAction(value: unknown): ChatAction | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const action = value as Record<string, unknown>;
-  if (action.target !== "#reservasi" || typeof action.id !== "string" || typeof action.label !== "string") return undefined;
+  if (typeof action.id !== "string" || typeof action.label !== "string") return undefined;
+  if (action.type === "order" && typeof action.itemId === "string" && /^[0-9a-f-]{36}$/i.test(action.itemId) && typeof action.itemName === "string" && Number.isSafeInteger(action.unitPrice) && Number(action.unitPrice) >= 0 && Number.isInteger(action.quantity) && Number(action.quantity) >= 1 && Number(action.quantity) <= 20) {
+    return { type: "order", id: action.id, label: action.label, itemId: action.itemId, itemName: action.itemName, unitPrice: Number(action.unitPrice), quantity: Number(action.quantity) };
+  }
+  if (action.target !== "#reservasi") return undefined;
   if (action.type === "navigate") return { type: "navigate", id: action.id, label: action.label, target: "#reservasi" };
   if (action.type !== "reservation") return undefined;
   if (typeof action.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(action.date) || typeof action.time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(action.time)) return undefined;
@@ -74,6 +93,14 @@ export default function ChatbotWidget() {
   const [hydrated, setHydrated] = useState(false);
   const [reservationAction, setReservationAction] = useState<ChatReservationAction | null>(null);
   const [showManualFallback, setShowManualFallback] = useState(false);
+  const [orderLines, setOrderLines] = useState<OrderLine[]>([]);
+  const [orderKey, setOrderKey] = useState("");
+  const [orderLocked, setOrderLocked] = useState(false);
+  const [orderName, setOrderName] = useState("");
+  const [orderQuote, setOrderQuote] = useState<OrderQuote | null>(null);
+  const [order, setOrder] = useState<OrderRecord | null>(null);
+  const [orderBusy, setOrderBusy] = useState(false);
+  const [orderNotice, setOrderNotice] = useState("");
 
   useEffect(() => {
     if (wasOpen.current && !open) trigger.current?.focus();
@@ -82,14 +109,41 @@ export default function ChatbotWidget() {
 
   useEffect(() => {
     setMessages(readStoredHistory());
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(CHAT_ORDER_DRAFT_KEY) ?? "null");
+      if (stored && typeof stored.idempotencyKey === "string" && Array.isArray(stored.items)) {
+        const lines = stored.items.filter((line: unknown): line is OrderLine => Boolean(line && typeof line === "object" && typeof (line as OrderLine).id === "string" && typeof (line as OrderLine).name === "string" && Number.isSafeInteger((line as OrderLine).price) && Number.isInteger((line as OrderLine).quantity) && (line as OrderLine).quantity >= 1 && (line as OrderLine).quantity <= 20));
+        if (lines.length) { setOrderLines(lines); setOrderKey(stored.idempotencyKey); setOrderLocked(stored.locked === true); }
+      }
+    } catch { sessionStorage.removeItem(CHAT_ORDER_DRAFT_KEY); }
     setHydrated(true);
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
-    const completed = messages.filter((item) => item.content.trim().length > 0).slice(-MAX_STORED_MESSAGES);
+    const completed = messages.filter((item) => item.content.trim().length > 0).map(({ role, content }) => ({ role, content })).slice(-MAX_STORED_MESSAGES);
     sessionStorage.setItem(CHAT_HISTORY_KEY, JSON.stringify(completed));
   }, [hydrated, messages]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (orderLines.length && orderKey) sessionStorage.setItem(CHAT_ORDER_DRAFT_KEY, JSON.stringify({ idempotencyKey: orderKey, items: orderLines, locked: orderLocked }));
+    else sessionStorage.removeItem(CHAT_ORDER_DRAFT_KEY);
+  }, [hydrated, orderLines, orderKey, orderLocked]);
+
+  useEffect(() => {
+    if (!order?.id || order.paymentStatus === "settlement") return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch(`/chat/orders/${order.id}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+        const body = await response.json();
+        if (active && response.ok && body.data && typeof body.data.paymentStatus === "string") setOrder(current => current ? { ...current, paymentStatus: body.data.paymentStatus } : current);
+      } catch { /* The backend remains the payment status source. */ }
+    };
+    const timer = window.setInterval(() => void refresh(), 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [order?.id, order?.paymentStatus]);
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -122,19 +176,80 @@ export default function ChatbotWidget() {
 
   function useAction(action: ChatAction) {
     if (action.type === "reservation") { setReservationAction(action); return; }
+    if (action.type === "order") { addOrderActions([action]); return; }
     document.querySelector("#reservasi")?.scrollIntoView({ behavior: "smooth", block: "start" });
     close();
+  }
+
+  function addOrderActions(actions: OrderAction[]) {
+    if (orderLocked || orderBusy) { setOrderNotice("Selesaikan atau pulihkan order yang sudah dikunci sebelum menambah item baru."); return; }
+    const tooMany = actions.find(action => (orderLines.find(line => line.id === action.itemId)?.quantity ?? 0) + action.quantity > 20);
+    if (tooMany) { setOrderNotice(`Maksimal 20 porsi ${tooMany.itemName} per pesanan.`); return; }
+    setOrderKey(current => current || crypto.randomUUID());
+    setOrderLines(current => {
+      const next = [...current];
+      for (const action of actions) {
+        const found = next.find(line => line.id === action.itemId);
+        if (found) {
+          found.quantity += action.quantity;
+        } else next.push({ id: action.itemId, name: action.itemName, price: action.unitPrice, quantity: action.quantity });
+      }
+      return next;
+    });
+    setOrderQuote(null);
+    setOrderNotice("Draft pesanan diperbarui. Belum ada order atau pembayaran yang dibuat.");
+  }
+
+  function removeOrderLine(itemId: string) {
+    if (orderLocked || orderBusy) return;
+    const remaining = orderLines.filter(line => line.id !== itemId);
+    setOrderLines(remaining);
+    if (!remaining.length) setOrderKey("");
+    setOrderQuote(null);
+    setOrderNotice("Perubahan draft membatalkan ringkasan sebelumnya.");
+  }
+
+  async function reviewOrder() {
+    if (orderBusy) return;
+    if (!orderLines.length || !orderName.trim()) { setOrderNotice("Isi nama pemesan dan pilih menu terlebih dahulu."); return; }
+    const key = orderKey || crypto.randomUUID();
+    setOrderKey(key);
+    setOrderBusy(true); setOrderNotice(""); setOrderQuote(null);
+    try {
+      const response = await fetch("/chat/orders/confirmations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ customerName: orderName.trim(), idempotencyKey: key, items: orderLines.map(({ id, quantity }) => ({ id, quantity })) }), signal: AbortSignal.timeout(12000) });
+      const body = await response.json();
+      if (!response.ok || !body.data || typeof body.data.confirmationToken !== "string" || !Array.isArray(body.data.items) || !Number.isSafeInteger(body.data.total)) throw new Error(body.message || "Ringkasan pesanan belum dapat disiapkan.");
+      setOrderQuote({ confirmationToken: body.data.confirmationToken, expiresAt: body.data.expiresAt, items: body.data.items, total: body.data.total });
+      setOrderNotice("Periksa ringkasan final di bawah ini. Order belum dibuat.");
+    } catch (err) { setOrderNotice(err instanceof Error ? err.message : "Ringkasan pesanan belum dapat disiapkan."); }
+    finally { setOrderBusy(false); }
+  }
+
+  async function confirmOrder() {
+    if (orderBusy || order || !orderQuote || !orderKey || !orderName.trim()) return;
+    setOrderBusy(true); setOrderLocked(true); setOrderNotice("Mengirim order dan menyiapkan pembayaran Snap…");
+    try {
+      const response = await fetch("/chat/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ customerName: orderName.trim(), idempotencyKey: orderKey, confirmationToken: orderQuote.confirmationToken, items: orderLines.map(({ id, quantity }) => ({ id, quantity })) }), signal: AbortSignal.timeout(20000) });
+      const body = await response.json();
+      if (!response.ok || !body.data || typeof body.data.id !== "string" || typeof body.data.code !== "string" || !Number.isSafeInteger(body.data.orderTotal) || typeof body.data.paymentStatus !== "string") throw new Error(body.message || "Order belum dapat dibuat. Draft dikunci untuk mencegah pesanan ganda; coba pulihkan dengan detail yang sama.");
+      setOrder(body.data as OrderRecord);
+      setOrderQuote(null);
+      setOrderNotice(`Order ${body.data.code} tersimpan. Lanjutkan pembayaran melalui Snap.`);
+    } catch (err) {
+      setOrderLocked(true);
+      setOrderQuote(null);
+      setOrderNotice(err instanceof Error ? err.message : "Order belum dapat dipastikan. Draft dikunci agar tidak membuat duplikat.");
+    } finally { setOrderBusy(false); }
   }
 
   async function send() {
     if (pending || !input.trim()) return;
 
     const text = safeChatText(input.trim());
-    const requestMessages: ChatMessage[] = [...messages.map(item => item.action?.type === "reservation" ? { ...item, action: undefined } : item), { role: "user" as const, content: text }].slice(-MAX_STORED_MESSAGES);
+    const requestMessages: ChatMessage[] = [...messages, { role: "user" as const, content: text }].slice(-MAX_STORED_MESSAGES);
 
     setInput("");
     setError("");
-    setReservationAction(null);
     setPending(true);
     setMessages([...requestMessages, { role: "assistant", content: "" }]);
 
@@ -161,8 +276,9 @@ export default function ChatbotWidget() {
       const failed = ["partial", "unavailable", "timeout"].includes(String((payload as { status?: unknown }).status)) || diagnostics.some(item => typeof item.category === "string" && item.category.startsWith("tool_")) || /(?:belum|tidak) (?:bisa )?(?:memahami|paham)|maksud(?:nya)? belum jelas/i.test(payload.message);
       consecutiveFailures.current = failed ? consecutiveFailures.current + 1 : 0;
       setShowManualFallback(consecutiveFailures.current >= 2);
-      const action = Array.isArray(payload.actions) ? payload.actions.map(chatAction).find((item): item is ChatAction => item !== undefined) : undefined;
-      setMessages([...requestMessages, { role: "assistant", content: payload.message, action }]);
+      const actions = Array.isArray(payload.actions) ? payload.actions.map(chatAction).filter((item): item is ChatAction => item !== undefined) : [];
+      addOrderActions(actions.filter((action): action is OrderAction => action.type === "order"));
+      setMessages([...requestMessages, { role: "assistant", content: payload.message, actions: actions.filter(action => action.type !== "order") }]);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setMessages(messages);
@@ -228,7 +344,7 @@ export default function ChatbotWidget() {
           {messages.length === 0 && (
             <div className="sela-chat-bubble sela-chat-assistant sela-chat-welcome">
               <p className="sela-chat-welcome-kicker">AI Chatbot</p>
-              <p>Tanyakan informasi restoran atau reservasi. Jangan kirim data kontak melalui chat.</p>
+              <p>Tanyakan informasi restoran, buat reservasi, atau susun pesanan menu. Jangan kirim data kontak melalui chat.</p>
             </div>
           )}
 
@@ -242,13 +358,13 @@ export default function ChatbotWidget() {
                 ) : (
                   <p>{item.content}</p>
                 )}
-                {item.action && (
-                  <div className="sela-chat-actions">
-                    <button type="button" onClick={() => useAction(item.action!)}>
-                      {item.action.label}
+                {item.actions?.map(action => (
+                  <div className="sela-chat-actions" key={action.id}>
+                    <button type="button" onClick={() => useAction(action)}>
+                      {action.label}
                     </button>
                   </div>
-                )}
+                ))}
               </div>
             );
           })}
@@ -262,6 +378,30 @@ export default function ChatbotWidget() {
 
         {reservationAction && <ChatReservationForm key={`${reservationAction.date}-${reservationAction.time}-${reservationAction.partySize}`} action={reservationAction} onClose={close} />}
         <footer className="sela-chat-footer">
+          {orderLines.length > 0 && <section className="sela-chat-card sela-order-draft" aria-label="Ringkasan pesanan">
+            <h3>Draft pesanan</h3>
+            {orderLines.map(line => <div className="sela-order-line" key={line.id}>
+              <span>{line.quantity} × {line.name}</span><strong>{rupiah.format(line.price * line.quantity)}</strong>
+              {!orderLocked && <button type="button" aria-label={`Hapus ${line.name} dari draft`} disabled={orderBusy} onClick={() => removeOrderLine(line.id)}>Hapus</button>}
+            </div>)}
+            {!orderQuote && <p>Total sementara: {rupiah.format(orderLines.reduce((sum, line) => sum + line.price * line.quantity, 0))}. Pajak/ongkir tidak diterapkan oleh checkout saat ini.</p>}
+            {!order && <>
+              <label className="sela-order-name" htmlFor="chat-order-customer-name">Nama pemesan</label>
+               <input id="chat-order-customer-name" autoComplete="name" maxLength={120} value={orderName} onChange={event => { setOrderName(event.target.value); if (orderQuote) { setOrderQuote(null); setOrderNotice("Nama berubah; periksa ringkasan final kembali."); } }} disabled={orderBusy} />
+              {orderQuote && <div className="sela-order-confirmation" role="group" aria-label="Ringkasan final pesanan">
+                <h4>Periksa ringkasan final</h4>
+                {orderQuote.items.map(line => <p key={line.id}>{line.quantity} × {line.name} · {rupiah.format(line.price)} · subtotal {rupiah.format(line.subtotal)}</p>)}
+                <p>Pajak: tidak diterapkan · Ongkir: tidak diterapkan</p>
+                <p><strong>Total {rupiah.format(orderQuote.total)}</strong></p>
+                <small>Konfirmasi berlaku sampai {new Date(orderQuote.expiresAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB.</small>
+              </div>}
+              <button type="button" disabled={orderBusy || !orderName.trim()} onClick={() => void (orderQuote ? confirmOrder() : reviewOrder())}>
+                {orderBusy ? "Memproses…" : orderQuote ? "Konfirmasi pesanan & lanjut ke Snap" : "Tampilkan ringkasan final"}
+              </button>
+            </>}
+            {order && <div role="status"><p>Order {order.code} tersimpan · Total {rupiah.format(order.orderTotal)} · Pembayaran: {order.paymentStatus}</p>{order.redirectUrl && order.paymentStatus !== "settlement" && <a href={order.redirectUrl} target="_blank" rel="noopener noreferrer">Bayar melalui Midtrans Snap</a>}</div>}
+            <p className="sela-chat-error" role="status">{orderNotice}</p>
+          </section>}
           {showManualFallback && <p className="sela-chat-fallback" role="status">Chat sedang kesulitan membantu reservasi. <a href="#reservasi" onClick={close}>Isi form manual</a></p>}
           <p className="sela-chat-error" role="status">
             {error}

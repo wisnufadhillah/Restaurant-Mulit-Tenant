@@ -29,6 +29,32 @@ test('readonly orders show safe list, keyboard detail, filters and pagination wi
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await page.evaluate(() => localStorage.length)).toBe(0);
 });
+test('staff advances a paid order through preparing, ready and completed', async ({ page }) => {
+  const id = '50000000-0000-4000-8000-000000000001';
+  let status = 'confirmed';
+  const transitions: string[] = [];
+  await page.route('**/staff/orders*', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON() as { id: string; to: string };
+      expect(body.id).toBe(id);
+      transitions.push(body.to);
+      status = body.to;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id, status } }) });
+    }
+    if (new URL(request.url()).searchParams.has('id')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id, code: 'PAID-ORDER', createdAt: '2026-12-07T03:00:00.000Z', orderTotal: 50000, status, paymentStatus: 'settlement', customerName: 'Tamu Demo', items: [], paymentEvents: [] } }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id, code: 'PAID-ORDER', createdAt: '2026-12-07T03:00:00.000Z', orderTotal: 50000, status, paymentStatus: 'settlement' }], page: 1, pageSize: 20, total: 1 }) });
+  });
+  await page.goto('/dashboard?tab=orders');
+  await page.getByRole('button', { name: 'Lihat detail PAID-ORDER' }).click();
+  await page.getByRole('button', { name: 'Mulai proses' }).click();
+  await expect(page.getByText('Sedang diproses', { exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Tandai siap diambil' }).click();
+  await expect(page.getByText('Siap diambil', { exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Selesaikan pengambilan' }).click();
+  await expect(page.getByText('Selesai', { exact: true })).toHaveCount(2);
+  expect(transitions).toEqual(['preparing', 'ready', 'completed']);
+});
 test('order loading and error stay distinct from empty, retry recovers', async ({ page, request }) => {
   await request.post('http://127.0.0.1:3311/fixture/orders-error');
   await page.goto('/dashboard?tab=orders');

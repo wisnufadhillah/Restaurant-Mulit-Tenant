@@ -420,6 +420,17 @@ test('payment failure maps to stored denial and cannot regress to pending', asyn
   assert.equal(b.state().events.length, 1);
 });
 
+test('cancelled Midtrans payment cancels the order atomically with its payment event', async t => {
+  for (const paymentStatus of ['cancel', 'expire', 'deny']) {
+    const b = await created(t), value = notification(b.state().orders[0], { transaction_status: paymentStatus });
+    remoteFetch(b, { transaction_status: paymentStatus });
+    await b.controller.notification(value);
+    assert.equal(b.state().orders[0].paymentStatus, paymentStatus);
+    assert.equal(b.state().orders[0].status, 'cancelled');
+    assert.deepEqual(b.state().events.map(row => [row.fromStatus, row.toStatus]), [['pending', paymentStatus]]);
+  }
+});
+
 test('authoritative unsuccessful status code cannot settle and oversized notification never reaches HTTP', async t => {
   const b = await created(t), value = notification(b.state().orders[0]);
   const calls = remoteFetch(b, { status_code: '201' });

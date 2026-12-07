@@ -257,7 +257,7 @@ export class OrdersController implements OnModuleInit, OnModuleDestroy {
         await lockReservationTenant(tx, order.tenantId);
         const current = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
         if (current.paymentStatus === next || current.paymentStatus === "settlement" || (current.paymentStatus !== "unpaid" && current.paymentStatus !== "pending" && next !== "settlement")) return;
-        const changed = await tx.order.updateMany({ where: { id: current.id, tenantId: current.tenantId, paymentStatus: current.paymentStatus }, data: { paymentStatus: next, ...(next === "settlement" ? { status: "confirmed" } : {}) } });
+        const changed = await tx.order.updateMany({ where: { id: current.id, tenantId: current.tenantId, paymentStatus: current.paymentStatus }, data: { paymentStatus: next, ...(next === "settlement" ? { status: "confirmed" } : ["cancel", "expire", "deny"].includes(next) ? { status: "cancelled" } : {}) } });
         if (changed.count !== 1) throw new ConflictException();
         await tx.orderPaymentEvent.create({ data: { tenantId: current.tenantId, orderId: current.id, fromStatus: current.paymentStatus, toStatus: next } });
       }, OPTIONS);

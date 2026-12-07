@@ -47,3 +47,23 @@ test('staff orders controller derives tenant only from authenticated actor', asy
   await controller.list('demo-a', {}, {headers:{},socket:{}}, response);
   assert.equal(tenant, 'tenant-a');
 });
+
+test('fulfillment transitions follow the allowed sequence, scope tenant, and replay idempotently', async () => {
+  const id = '50000000-0000-4000-8000-000000000002', row = { id, tenantId: 'tenant-a', status: 'confirmed' };
+  const service = Object.create(StaffOrdersService.prototype);
+  service.db = { order: {
+    findFirst: async ({ where }) => where.tenantId === row.tenantId && where.id === id ? { id: row.id, status: row.status } : null,
+    updateMany: async ({ where, data }) => {
+      if (where.tenantId !== row.tenantId || where.id !== id || where.status !== row.status) return { count: 0 };
+      row.status = data.status;
+      return { count: 1 };
+    },
+  } };
+  assert.deepEqual(await service.transition('tenant-a', id, 'preparing'), { data: { id, status: 'preparing' } });
+  assert.deepEqual(await service.transition('tenant-a', id, 'preparing'), { data: { id, status: 'preparing' } });
+  await service.transition('tenant-a', id, 'ready');
+  await service.transition('tenant-a', id, 'completed');
+  await assert.rejects(service.transition('tenant-a', id, 'preparing'), error => error.getStatus() === 409);
+  await assert.rejects(service.transition('tenant-a', id, 'cancelled'), bad);
+  await assert.rejects(service.transition('tenant-b', id, 'preparing'), error => error.getStatus() === 404);
+});

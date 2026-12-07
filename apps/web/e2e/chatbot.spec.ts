@@ -106,6 +106,22 @@ test('order draft shows a backend quote and creates only after explicit UI confi
   expect(orderRequests).toBe(1);
 });
 
+test('reset clears chat, reservation and order sections together', async ({ page }) => {
+  await session(page);
+  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    message: 'Draft pesanan siap ditinjau.', cards: [], actions: [{ id: 'order', type: 'order', label: 'Tambah Dendeng', itemId: '123e4567-e89b-12d3-a456-426614174000', itemName: 'Dendeng balado', unitPrice: 38000, quantity: 3 }],
+  }) }));
+  await open(page);
+  await page.getByLabel('Pesan untuk asisten').fill('pesen dendeng balado 3 porsi');
+  await page.getByLabel('Pesan untuk asisten').press('Enter');
+  await expect(page.getByText('3 × Dendeng balado')).toBeVisible();
+  await page.getByLabel('Nama pemesan').fill('Tamu Demo');
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(page.getByText('Draft pesanan')).toHaveCount(0);
+  await expect(page.getByLabel('Nama pemesan')).toHaveCount(0);
+  await expect(page.getByText('Draft pesanan siap ditinjau.', { exact: true })).toHaveCount(0);
+});
+
 test('order draft and reservation action remain independent in one chat session', async ({ page }) => {
   await session(page);
   await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({

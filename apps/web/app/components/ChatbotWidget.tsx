@@ -258,7 +258,11 @@ export default function ChatbotWidget() {
     if (pending || !input.trim()) return;
 
     const text = safeChatText(input.trim());
-    const requestMessages: ChatMessage[] = [...messages, { role: "user" as const, content: text }].slice(-MAX_STORED_MESSAGES);
+    const priorMessages = messages.map(message => {
+      const actions = message.actions?.filter(action => action.type !== "reservation");
+      return actions?.length ? { ...message, actions } : { role: message.role, content: message.content };
+    });
+    const requestMessages: ChatMessage[] = [...priorMessages, { role: "user" as const, content: text }].slice(-MAX_STORED_MESSAGES);
 
     setInput("");
     setError("");

@@ -424,7 +424,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['attempted_requests'], 1)
         system = ' '.join(message['content'] for message in calls[0]['messages'] if message['role'] == 'system')
         self.assertIn('tanpa format Markdown', system)
-        self.assertIn('Pesanan dan pembayaran makanan tidak ditangani melalui chatbot', system)
+        self.assertIn('Assistant tidak membuat order atau memulai pembayaran', system)
         self.assertIn('langsung jawab tanpa mengulang Halo', system)
         self.assertIn('Jangan menambah aturan cutoff/durasi kecuali ditanya', system)
 

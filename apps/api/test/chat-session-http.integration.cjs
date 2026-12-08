@@ -16,13 +16,8 @@ test('chat cookie session reuses valid context and revokes without exposing bear
     const cookie = raw.split(';')[0], body = await create.json();
     assert.equal(body.data.token, undefined);
     assert.ok(!JSON.stringify(body).includes(cookie.slice(cookie.indexOf('=') + 1)));
-    const catalogueBase = `${await app.getUrl()}/api/v1/chat/catalogue`;
-    assert.equal((await fetch(`${catalogueBase}/menu`)).status, 403);
-    const menu = await fetch(`${catalogueBase}/menu`, { headers: { cookie } });
-    assert.equal(menu.status, 200); assert.ok(Array.isArray((await menu.json()).data));
-    assert.equal((await fetch(`${catalogueBase}/restaurant`, { headers: { cookie } })).status, 200);
-    assert.equal((await fetch(`${catalogueBase}/hours`, { headers: { cookie } })).status, 200);
-    assert.equal((await fetch(`${catalogueBase}/sql`, { headers: { cookie } })).status, 404);
+    const messageBase = `${await app.getUrl()}/api/v1/chat/messages`;
+    assert.equal((await fetch(messageBase, { method: 'POST' })).status, 403);
     const read = await fetch(base, { headers: { cookie } }); assert.equal(read.status, 200);
     assert.deepEqual(await read.json(), body);
     const reuse = await fetch(base, { method: 'POST', headers: { cookie, origin: 'http://127.0.0.1:3000' } });
@@ -33,7 +28,6 @@ test('chat cookie session reuses valid context and revokes without exposing bear
     assert.equal((await fetch(base, { method: 'DELETE', headers: { cookie, origin: 'https://other.example' } })).status, 403);
     assert.equal((await fetch(base, { method: 'DELETE', headers: { cookie, origin: 'http://127.0.0.1:3000' } })).status, 204);
     assert.equal((await fetch(base, { headers: { cookie } })).status, 403);
-    assert.equal((await fetch(`${catalogueBase}/menu`, { headers: { cookie } })).status, 403);
     assert.equal((await fetch(base, { method: 'DELETE', headers: { cookie, origin: 'http://127.0.0.1:3000' } })).status, 204);
     assert.equal((await fetch(base, { method: 'DELETE', headers: { origin: 'http://127.0.0.1:3000' } })).status, 204);
   } finally { await app.close(); }

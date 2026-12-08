@@ -33,15 +33,36 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result['actions'], [])
             self.assertEqual(result['cards'], [])
 
-    async def test_food_order_requests_stay_outside_assistant_tools(self):
+    async def test_colloquial_order_builds_backend_priced_action_without_creating_order(self):
+        item = {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Dendeng balado', 'description': '', 'price': 38000, 'isAvailable': True}
+        calls = []
+        def api(request):
+            calls.append(request.url.path)
+            return httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'})
         def forbidden(request):
-            self.fail('Food orders are outside the chatbot tool scope')
-        result = await run_conversation('Saya mau pesan 2 porsi Rendang sapi', SETTINGS, 'demo-padang', HEADERS,
-            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
-        self.assertIn('Pesanan makanan tidak diproses lewat chatbot', result['message'])
+            self.fail('Exact menu item and quantity should not require model inference')
+        audit_events = []
+        result = await run_conversation('pesen dendeng balado 2 porsi', SETTINGS, 'demo-padang', HEADERS,
+            audit_events=audit_events, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['status'], 'ok')
+        self.assertIn('Dendeng balado', result['message'])
+        self.assertEqual(result['actions'], [{'id': item['id'], 'type': 'order', 'label': 'Tambahkan 2 porsi Dendeng balado ke pesanan', 'itemId': item['id'], 'itemName': 'Dendeng balado', 'unitPrice': 38000, 'quantity': 2}])
+        self.assertEqual(result['cards'], [{'type': 'menu', 'data': [item]}])
         self.assertEqual(result['attempted_requests'], 0)
-        self.assertEqual(result['cards'], [])
-        self.assertEqual(result['actions'], [])
+        self.assertEqual(calls, ['/api/v1/internal/tenants/demo-padang/menu'])
+        self.assertEqual([(event['tool'], event['event']) for event in audit_events if event['tool'] == 'prepare_order'], [('prepare_order', 'assistant.tool.started'), ('prepare_order', 'assistant.tool.finished')])
+
+    async def test_order_unknown_or_invalid_quantity_never_returns_an_order_action(self):
+        item = {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Dendeng balado', 'description': '', 'price': 38000, 'isAvailable': True}
+        api = httpx.MockTransport(lambda request: httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'}))
+        def forbidden(request):
+            self.fail('An explicit order request should be resolved or clarified before model inference')
+        for message in ['pesan Ayam Pop 2 porsi', 'pesan Dendeng balado 0 porsi', 'pesan Dendeng balado -1 porsi', 'pesan Dendeng balado banyak']:
+            with self.subTest(message=message):
+                result = await run_conversation(message, SETTINGS, 'demo-padang', HEADERS,
+                    model_transport=httpx.MockTransport(forbidden), api_transport=api)
+                self.assertEqual(result['actions'], [])
+                self.assertTrue(any(word in result['message'].casefold() for word in ('menu', 'porsi', 'jumlah')))
 
     async def test_date_followup_completes_pending_reservation_without_model(self):
         def forbidden(request):

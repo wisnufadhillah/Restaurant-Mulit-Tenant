@@ -24,10 +24,8 @@ try {
     for (const name of ['ASSISTANT_GATEWAY_TOKEN', 'INTERNAL_TOOL_SERVICE_TOKEN', 'INTERNAL_CONTEXT_SECRET']) process.env[name] = secret(name, 32);
     const payments = process.env.PAYMENTS_ENABLED;
     if (payments !== undefined && payments !== 'true' && payments !== 'false') throw new Error('Invalid payments flag');
-    for (const name of ['MIDTRANS_SERVER_KEY', 'MIDTRANS_SIGNATURE_SECRET']) {
-      if (payments === 'false') delete process.env[name];
-      else process.env[name] = secret(name);
-    }
+    if (payments === 'false') delete process.env.MIDTRANS_SERVER_KEY;
+    else process.env.MIDTRANS_SERVER_KEY = secret('MIDTRANS_SERVER_KEY');
     if (process.env.MIDTRANS_IS_PRODUCTION !== 'false') throw new Error('Sandbox required');
   }
   const args = mode === 'serve' ? ['dist/main.js'] : mode === 'bootstrap' ? ['/app/infra/staging/bootstrap.cjs'] : ['node_modules/prisma/build/index.js', 'migrate', 'deploy'];

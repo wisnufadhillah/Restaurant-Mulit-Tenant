@@ -41,16 +41,22 @@ test('assistant outage reports reservation failure without creating a booking or
   }
 });
 
-test('food orders are refused before assistant or menu lookup while mixed menu questions retain fallback', async () => {
-  for (const message of ['Pesan nasi sintetis dua porsi', 'Booking dan pesan nasi sintetis']) {
-    const f = fixture(outage);
-    const result = await f.send(message);
-    assert.match(result.message, /Pesanan makanan tidak diproses lewat chatbot/);
-    assert.equal(f.menuCalls(), 0, message);
-    assert.equal(f.prompts.length, 0, message);
-    assert.deepEqual(result.actions, []);
-    assert.deepEqual(result.cards, []);
-  }
+test('food-order messages reach assistant; unavailable assistant falls back to menu while reservations keep their fallback', async () => {
+  const order = fixture(outage);
+  const result = await order.send('Pesan nasi sintetis dua porsi');
+  assert.equal(order.menuCalls(), 1);
+  assert.equal(order.prompts.length, 1);
+  assert.match(result.message, /Nasi sintetis Rp5\.000/);
+  assert.deepEqual(result.actions, [{ id: 'menu-section', type: 'navigate', label: 'Lihat menu lengkap', target: '#menu' }]);
+  assert.equal(result.cards[0].type, 'menu');
+
+  const mixed = fixture(outage);
+  const mixedOrder = await mixed.send('Booking dan pesan nasi sintetis');
+  assert.equal(mixed.prompts.length, 1);
+  assert.equal(mixed.menuCalls(), 1);
+  assert.match(mixedOrder.message, /Nasi sintetis Rp5\.000/);
+  assert.deepEqual(mixedOrder.actions, [{ id: 'menu-section', type: 'navigate', label: 'Lihat menu lengkap', target: '#menu' }]);
+
   for (const message of ['Reservasi besok dan lihat menu', 'Menu untuk reservasi besok?']) {
     const f = fixture(outage);
     const result = await f.send(message);

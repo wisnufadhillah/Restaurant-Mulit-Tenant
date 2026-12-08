@@ -187,7 +187,7 @@ Sumber konfigurasi: [compose.staging.yaml](../compose.staging.yaml), [Caddyfile]
 - Caddy hanya meneruskan daftar route bisnis/liveness yang eksplisit. `/api/v1/internal/...`, `/turn`, schema dan route development tidak dipublikasikan oleh allowlist. Pemeriksaan otorisasi API tetap wajib.
 - API mount `menu_images` pada `/app/.local/menu-images`; database mount `postgres_data`. Foto statis tetap bagian deployment web. Berkas upload tidak disimpan pada filesystem Vercel yang sementara.
 - Wrapper membaca Docker secrets dari mount dan memasukkannya ke environment proses tanpa nilai dalam argumen command. Runtime API memakai role `restaurant_runtime`; service `migrate` terpisah memakai role administrator. Service `migrate`/`bootstrap` berada pada profile tools, bukan langkah otomatis pada startup API.
-- API menerima credential pembayaran terpisah, assistant hanya credential model/service yang diperlukan. Signature Secret Key tidak dipinjam dari Server Key.
+- API menerima Server Key pembayaran; assistant hanya credential model/service yang diperlukan. Signature notifikasi Midtrans mengikuti formula resmi yang memakai Server Key.
 - Compose staging mengaktifkan `PAYMENTS_ENABLED=true` dan `MIDTRANS_IS_PRODUCTION=false`. Kode menolak mode live/ambigu. API umum bisa menonaktifkan pembayaran dengan flag false; endpoint baca status tetap memerlukan sesi aktif.
 - Pemeriksaan health Compose hanya liveness. Tidak membuktikan model tersedia, izin DB benar, atau transaksi provider berhasil.
 - [compose.yaml](../compose.yaml) adalah konfigurasi DB lokal berbeda: port DB hanya bind `127.0.0.1:55432`. Jangan menyalin asumsi port lokal ke staging.
@@ -202,7 +202,7 @@ Sumber konfigurasi: [compose.staging.yaml](../compose.staging.yaml), [Caddyfile]
 
 **Reservasi:** form privat adalah tempat nama/kontak, persetujuan ringkasan dan nonce. Chat hanya boleh memberi data awal tanggal/jam/jumlah tamu. ID chat atau kode referensi bukan credential management. Sesi pembuat dan management terpisah; durasi tepat dijelaskan pada [Alur Sistem](Alur%20Sistem.md).
 
-**Pembayaran:** `MIDTRANS_SERVER_KEY` dipakai untuk HTTP Basic ke Snap/Status API. `MIDTRANS_SIGNATURE_SECRET` dipakai untuk SHA512 biasa dari `order_id + status_code + gross_amount + Signature Secret Key`, **bukan HMAC**, tanpa fallback ke Server Key. Notifikasi juga diverifikasi ke Status API, cocokkan identitas/nominal/IDR, lalu perubahan status dan event disimpan atomic. Redirect/callback browser bukan bukti lunas. Status `settlement` tidak diturunkan. Outcome Snap yang tidak pasti tidak dikirim ulang otomatis; retry harus memakai request key sama dan kasus belum terselesaikan memerlukan pemeriksaan manual.
+**Pembayaran:** `MIDTRANS_SERVER_KEY` dipakai untuk HTTP Basic ke Snap/Status API dan SHA512 biasa dari `order_id + status_code + gross_amount + Server Key` untuk signature notifikasi, sesuai dokumentasi Midtrans. Notifikasi juga diverifikasi ke Status API, cocokkan identitas/nominal/IDR, lalu perubahan status dan event disimpan atomic. Redirect/callback browser bukan bukti lunas. Status `settlement` tidak diturunkan. Outcome Snap yang tidak pasti tidak dikirim ulang otomatis; retry harus memakai request key sama dan kasus belum terselesaikan memerlukan pemeriksaan manual.
 
 ## 9. Bukti pengujian dalam repository dan batas verifikasi
 

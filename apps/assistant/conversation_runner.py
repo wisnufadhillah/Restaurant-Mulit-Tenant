@@ -358,6 +358,7 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
     knowledge_reads = []
     created_reservation = None
     reservation_action = None
+    order_actions = []
 
     def audit(tool, phase, *, arguments=None, result=None, category=None):
         if audit_events is not None:
@@ -373,8 +374,6 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
         pending_reservation_clarification = isinstance(history, list) and bool(history) and isinstance(history[-1], dict) and reservation_clarification_fields(history[-1].get('content')) is not None
         if greeting is not None and not pending_reservation_clarification:
             return greeting
-        if not asks_reservation(prompt) and re.search(r'\b(?:pesan|pesen|memesan|order|siapkan|tambahkan|ambilkan)\b', prompt, re.IGNORECASE):
-            return 'Pesanan makanan tidak diproses lewat chatbot. Gunakan halaman web privat restoran untuk pesanan; chatbot ini melayani informasi dan reservasi.'
         if re.search(r'\b(?:lihat|cek|periksa|ubah|batalkan|pembatalan|status)\b.*\b(?:reservasi|booking)\b|\b(?:reservasi|booking)\b.*\b(?:lihat|cek|periksa|ubah|batalkan|pembatalan|status)\b', prompt, re.IGNORECASE):
             reservation_action = {'id': 'reservation-receipt', 'type': 'navigate', 'label': 'Buka receipt reservasi', 'target': '#reservasi'}
             return 'Untuk melihat atau membatalkan reservasi, gunakan receipt privat pada halaman reservasi.'
@@ -472,6 +471,48 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     except Exception:
                         audit('check_availability', 'failed', arguments=args, category='tool_error')
                         raise
+                async def prepare_order() -> str:
+                    nonlocal order_actions
+                    audit('prepare_order', 'started', arguments={'message_length': len(prompt)})
+                    try:
+                        menu = await search_menu()
+                        normalized = prompt.casefold()
+                        items = sorted(menu['data'], key=lambda item: len(item['name']), reverse=True)
+                        mentioned = [item for item in items if item['name'].casefold() in normalized]
+                        if not mentioned:
+                            audit('prepare_order', 'finished', result={'status': 'not_found'})
+                            return 'Saya tidak menemukan menu yang diminta pada menu aktif. Silakan pilih nama menu yang tersedia.'
+                        if len(mentioned) > 3:
+                            audit('prepare_order', 'finished', result={'status': 'too_many_items', 'item_count': len(mentioned)})
+                            return 'Satu ringkasan dapat memuat maksimal tiga jenis menu. Silakan bagi pesanan menjadi beberapa pesan.'
+                        quantities = []
+                        words = {'satu': 1, 'dua': 2, 'tiga': 3, 'empat': 4, 'lima': 5, 'enam': 6, 'tujuh': 7, 'delapan': 8, 'sembilan': 9, 'sepuluh': 10}
+                        for item in mentioned:
+                            name = re.escape(item['name'])
+                            quantity = re.search(r'(?<!\w)(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*(?:porsi|bungkus|pcs|buah)?\s+' + name + r'\b|' + name + r'\s+(?:sebanyak\s+)?(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)(?:\s*(?:porsi|bungkus|pcs|buah))?\b', normalized, re.IGNORECASE)
+                            raw = (quantity.group(1) or quantity.group(2)).casefold() if quantity else None
+                            if raw is None:
+                                audit('prepare_order', 'finished', result={'status': 'quantity_missing'})
+                                return f'Berapa porsi {item["name"]} yang Anda inginkan? Masukkan jumlah 1 sampai 20.'
+                            count = words.get(raw, int(raw) if re.fullmatch(r'-?\d+', raw) else 0)
+                            if not 1 <= count <= 20:
+                                audit('prepare_order', 'finished', result={'status': 'quantity_invalid'})
+                                return f'Jumlah {item["name"]} harus 1 sampai 20 porsi. Berapa jumlah yang Anda inginkan?'
+                            quantities.append((item, count))
+                        if any(not item['isAvailable'] for item, _ in quantities):
+                            audit('prepare_order', 'finished', result={'status': 'unavailable'})
+                            return 'Ada menu yang sedang habis. Silakan pilih menu lain dari kartu menu.'
+                        order_actions = [
+                            {'id': item['id'], 'type': 'order', 'label': f'Tambahkan {count} porsi {item["name"]} ke pesanan', 'itemId': item['id'], 'itemName': item['name'], 'unitPrice': item['price'], 'quantity': count}
+                            for item, count in quantities
+                        ]
+                        total = sum(item['price'] * count for item, count in quantities)
+                        summary = ', '.join(f'{count} porsi {item["name"]}' for item, count in quantities)
+                        audit('prepare_order', 'finished', result={'status': 'proposal', 'item_count': len(quantities), 'total': total})
+                        return f'Ringkasan awal: {summary}, total {"Rp" + f"{total:,}".replace(",", ".")}. Tambahkan item ke draft untuk memeriksa ringkasan final. Pesanan belum dibuat.'
+                    except Exception:
+                        audit('prepare_order', 'failed', category='tool_error')
+                        raise
                 async def create_reservation(date: str, time: str, party_size: int) -> dict:
                     """Create a reservation already confirmed in the private UI. Never accepts customer contact from the model."""
                     nonlocal created_reservation
@@ -514,6 +555,8 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     profile = await read('restaurant')
                     cards.clear()
                     return today_hours_reply(profile, wants_reservation=asks_reservation(prompt))
+                if re.search(r'\b(?:pesan|pesen|memesan|pesankan|order|siapkan|susun|buatkan|tambahkan|tambah|ambil|ambilkan)\b', prompt, re.IGNORECASE) and not asks_reservation(prompt):
+                    return await prepare_order()
                 reservation_prompt = prompt if reservation_context else reservation_followup_prompt(prompt, history)
                 clarification = None if reservation_context else reservation_clarification(reservation_prompt)
                 if clarification:
@@ -600,7 +643,7 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
         'message': 'Jawaban asisten sedang terganggu. Berikut data langsung dari API restoran; informasi lain belum dapat dipastikan.' if partial else result.message,
         'cards': cards if result.status == 'ok' or partial else [],
         'reservation': created_reservation,
-        'actions': [reservation_action] if reservation_action and not created_reservation else [],
+        'actions': ([reservation_action] if reservation_action and not created_reservation else order_actions),
         'attempted_requests': result.attempted_requests,
         'diagnostics': diagnostics[:8],
     }

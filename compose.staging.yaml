@@ -48,12 +48,11 @@ services:
       PAYMENTS_ENABLED: "true"
       MIDTRANS_IS_PRODUCTION: "false"
       MIDTRANS_SERVER_KEY_FILE: /run/secrets/midtrans_server_key
-      MIDTRANS_SIGNATURE_SECRET_FILE: /run/secrets/midtrans_signature_secret
       DATABASE_RUNTIME_PASSWORD_FILE: /run/secrets/database_runtime_password
       ASSISTANT_GATEWAY_TOKEN_FILE: /run/secrets/assistant_gateway_token
       INTERNAL_TOOL_SERVICE_TOKEN_FILE: /run/secrets/internal_tool_service_token
       INTERNAL_CONTEXT_SECRET_FILE: /run/secrets/internal_context_secret
-    secrets: [database_runtime_password, assistant_gateway_token, internal_tool_service_token, internal_context_secret, midtrans_server_key, midtrans_signature_secret]
+    secrets: [database_runtime_password, assistant_gateway_token, internal_tool_service_token, internal_context_secret, midtrans_server_key]
     volumes:
       - menu_images:/app/.local/menu-images
     networks: [private]
@@ -188,5 +187,3 @@ secrets:
     file: ./.local/staging/openrouter_api_key
   midtrans_server_key:
     file: ./.local/staging/midtrans_server_key
-  midtrans_signature_secret:
-    file: ./.local/staging/midtrans_signature_secret

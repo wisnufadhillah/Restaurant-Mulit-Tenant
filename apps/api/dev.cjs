@@ -1,9 +1,10 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn, spawnSync } = require("node:child_process");
-require("dotenv").config({ path: path.join(__dirname, ".env"), override: false, quiet: true });
-
 const root = path.resolve(__dirname, "../..");
+require("dotenv").config({ path: path.join(__dirname, ".env"), override: false, quiet: true });
+require("dotenv").config({ path: path.join(root, ".env"), override: false, quiet: true });
+
 const assistant = path.join(root, "apps", "assistant");
 const children = [];
 let stopping = false;

@@ -18,6 +18,8 @@ test('HTTP orders and activity enforce active session, Origin, readonly methods 
   const repository = {session:async hash=>hash===hashSessionToken(token)?row:null,activity:async()=>{touches++;return {count:1};}};
   const service = Object.create(StaffOrdersService.prototype);
   service.db = { $transaction:async callback=>callback({order:{findMany:async()=>{reads++;return [];},count:async()=>0}}),order:{findFirst:async()=>null} };
+  const transitions = [];
+  service.transition = async (tenantId, orderId, to) => { transitions.push([tenantId, orderId, to]); return {data:{id:orderId,status:to}}; };
   class TestModule {}
   Module({controllers:[StaffOrdersController,StaffController],providers:[StaffService,{provide:StaffRepository,useValue:repository},{provide:StaffOrdersService,useValue:service}]})(TestModule);
   const app = await NestFactory.create(TestModule,{logger:false}); app.useGlobalFilters(new ApiErrorFilter());
@@ -31,6 +33,12 @@ test('HTTP orders and activity enforce active session, Origin, readonly methods 
     for(const query of ['?date=2026-02-30','?page=1&page=2','?paymentStatus=paid','?tenantId=foreign']) assert.equal((await get(`/orders${query}`)).status,400);
     assert.equal((await get(`/orders/${id}`)).status,404);
     assert.equal((await fetch(`${root}/orders`,{method:'POST',headers:{cookie}})).status,404);
+     const transition=(origin,to='preparing')=>fetch(`${root}/orders/${id}/transitions`,{method:'POST',headers:{cookie,origin,'content-type':'application/json'},body:JSON.stringify({to})});
+     assert.equal((await transition('https://foreign.invalid')).status,403);
+     const changed=await transition(process.env.STAFF_ORIGIN);
+     assert.equal(changed.status,200);assert.equal(changed.headers.get('cache-control'),'no-store');
+     assert.deepEqual(transitions,[['tenant-a',id,'preparing']]);
+     assert.equal((await transition(process.env.STAFF_ORIGIN,'cancelled')).status,400);
     const post=(origin,body='{}',type='application/json')=>fetch(`${root}/activity`,{method:'POST',headers:{cookie,origin,'content-type':type},body});
     assert.equal((await post('https://foreign.invalid')).status,403);assert.equal(touches,0);
     assert.equal((await post(process.env.STAFF_ORIGIN,'{}','text/plain')).status,403);

@@ -7,19 +7,18 @@ const vm = require('node:vm');
 
 function wrapper(mode, overrides = {}) {
   const value = `${randomBytes(32).toString('hex')}:@/%?#[]`;
-  const names = ['POSTGRES_PASSWORD', 'DATABASE_RUNTIME_PASSWORD', 'ASSISTANT_GATEWAY_TOKEN', 'INTERNAL_TOOL_SERVICE_TOKEN', 'INTERNAL_CONTEXT_SECRET', 'MIDTRANS_SERVER_KEY', 'MIDTRANS_SIGNATURE_SECRET'];
-  const signatureSecret = randomBytes(32).toString('hex');
+  const names = ['POSTGRES_PASSWORD', 'DATABASE_RUNTIME_PASSWORD', 'ASSISTANT_GATEWAY_TOKEN', 'INTERNAL_TOOL_SERVICE_TOKEN', 'INTERNAL_CONTEXT_SECRET', 'MIDTRANS_SERVER_KEY'];
   const env = Object.fromEntries(names.map(name => [`${name}_FILE`, `/run/secrets/${name.toLowerCase()}`]));
   Object.assign(env, { STAFF_ORIGIN: 'https://frontend.example.invalid', API_ALLOWED_ORIGINS: 'https://frontend.example.invalid', MIDTRANS_IS_PRODUCTION: 'false' }, overrides);
   const calls = [], errors = [], filesRead = [];
   const process = { argv: ['node', 'entrypoint', mode], env, execPath: '/usr/local/bin/node', on: () => {} };
   vm.runInNewContext(readFileSync(resolve(__dirname, 'api-entrypoint.cjs'), 'utf8'), {
     URL, encodeURIComponent, process, console: { error: value => errors.push(value) },
-    require: name => name === 'node:fs' ? { readFileSync: path => { filesRead.push(path); return `${path.endsWith('midtrans_signature_secret') ? signatureSecret : value}\n`; } } : {
+    require: name => name === 'node:fs' ? { readFileSync: path => { filesRead.push(path); return `${value}\n`; } } : {
       spawn: (binary, args, options) => { calls.push({ binary, args, options }); return { on: () => {}, kill: () => {} }; },
     },
   });
-  return { value, signatureSecret, calls, errors, process, filesRead };
+  return { value, calls, errors, process, filesRead };
 }
 
 test('API wrapper encodes mounted database password and never passes secrets in arguments', () => {
@@ -68,26 +67,23 @@ test('API wrapper fails closed on invalid origin, live payment or secret path wi
   }
 });
 
-test('disabled API wrapper skips both Midtrans files and strips inherited credentials', () => {
-  const { calls, errors, filesRead } = wrapper('serve', { PAYMENTS_ENABLED: 'false', MIDTRANS_SERVER_KEY: randomBytes(32).toString('hex'), MIDTRANS_SIGNATURE_SECRET: randomBytes(32).toString('hex'), MIDTRANS_SERVER_KEY_FILE: '/outside/unreadable', MIDTRANS_SIGNATURE_SECRET_FILE: '/outside/unreadable' });
+test('disabled API wrapper skips the Midtrans file and strips inherited key', () => {
+  const { calls, errors, filesRead } = wrapper('serve', { PAYMENTS_ENABLED: 'false', MIDTRANS_SERVER_KEY: randomBytes(32).toString('hex'), MIDTRANS_SERVER_KEY_FILE: '/outside/unreadable' });
   assert.equal(errors.length, 0);
   assert.equal(calls.length, 1);
-  for (const name of ['MIDTRANS_SERVER_KEY', 'MIDTRANS_SIGNATURE_SECRET']) assert.equal(Object.hasOwn(calls[0].options.env, name), false);
+  assert.equal(Object.hasOwn(calls[0].options.env, 'MIDTRANS_SERVER_KEY'), false);
   assert.equal(filesRead.some(path => path.includes('midtrans') || path.includes('unreadable')), false);
   assert.equal(filesRead.length, 4);
   for (const flag of [undefined, 'true']) {
     const enabled = wrapper('serve', { PAYMENTS_ENABLED: flag });
     assert.equal(enabled.calls.length, 1);
     assert.ok(enabled.filesRead.includes('/run/secrets/midtrans_server_key'));
-    assert.ok(enabled.filesRead.includes('/run/secrets/midtrans_signature_secret'));
     assert.equal(enabled.calls[0].options.env.MIDTRANS_SERVER_KEY, enabled.value);
-    assert.equal(enabled.calls[0].options.env.MIDTRANS_SIGNATURE_SECRET, enabled.signatureSecret);
-    assert.notEqual(enabled.value, enabled.signatureSecret);
   }
 });
 
-test('enabled wrapper requires both credential files even with inherited values', () => {
-  for (const flag of [undefined, 'true']) for (const name of ['MIDTRANS_SERVER_KEY', 'MIDTRANS_SIGNATURE_SECRET']) {
+test('enabled wrapper requires the server key file even with inherited values', () => {
+  for (const flag of [undefined, 'true']) for (const name of ['MIDTRANS_SERVER_KEY']) {
     for (const path of [undefined, '', '/outside/unreadable']) {
       const result = wrapper('serve', { PAYMENTS_ENABLED: flag, [name]: randomBytes(32).toString('hex'), [`${name}_FILE`]: path });
       assert.equal(result.calls.length, 0);
@@ -97,12 +93,12 @@ test('enabled wrapper requires both credential files even with inherited values'
   }
 });
 
-test('staging enables sandbox and mounts both distinct credential files only into API', () => {
+test('staging enables sandbox and mounts the server key only into API', () => {
   const compose = readFileSync(resolve(__dirname, '../../compose.staging.yaml'), 'utf8');
   const runtime = compose.split('\n  api:')[1].split('\n  assistant:')[0];
   assert.ok(runtime.includes('PAYMENTS_ENABLED: "true"'));
   assert.ok(runtime.includes('MIDTRANS_IS_PRODUCTION: "false"'));
-  for (const name of ['midtrans_server_key', 'midtrans_signature_secret']) {
+  for (const name of ['midtrans_server_key']) {
     assert.ok(runtime.includes(`${name.toUpperCase()}_FILE: /run/secrets/${name}`));
     assert.ok(runtime.match(/secrets: \[([^\]]+)\]/)[1].split(', ').includes(name));
     assert.ok(compose.replace(/\r\n/g, '\n').includes(`  ${name}:\n    file: ./.local/staging/${name}`));

@@ -69,45 +69,34 @@ test('assistant outage reports reservation failure for widget fallback without c
   } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
 });
 
-test('assistant outage answers menu prices without creating an order proposal', async () => {
+test('order request returns a verified draft action and does not create an order', async () => {
   const old = process.env.INTERNAL_CONTEXT_SECRET;
   process.env.INTERNAL_CONTEXT_SECRET = randomBytes(32).toString('base64url');
   try {
     const sessions = new ChatSessionsService(), session = await sessions.create('demo-padang');
     const request = { headers: { origin: 'http://127.0.0.1:3000', cookie: 'restaurant_chat=' + session.token }, socket: {} }, response = { setHeader() {} };
-    const menu = { publicList: async () => ({ data: [
-      { id: '11111111-1111-4111-8111-111111111111', name: 'Rendang sapi', description: '', price: 35000, isAvailable: true },
-      { id: '22222222-2222-4222-8222-222222222222', name: 'Dendeng balado', description: '', price: 38000, isAvailable: true },
-    ] }) };
-    const controller = new ChatMessageController(sessions, { async send() { throw new Error('Synthetic assistant outage'); } }, menu);
-    const both = await controller.send({ message: 'Berapa harga Rendang sapi dan Dendeng balado?' }, request, response);
-    assert.match(both.message, /Rendang sapi Rp35\.000/);
-    assert.match(both.message, /Dendeng balado Rp38\.000/);
-    assert.equal(both.actions.some(action => action.type === 'order'), false);
-    const one = await controller.send({ message: 'Berapa harga Rendang sapi?' }, request, response);
-    assert.match(one.message, /Rp35\.000/);
-    assert.equal(one.actions.some(action => action.type === 'order'), false);
-    const order = await controller.send({ message: 'Saya mau pesan 2 porsi Rendang sapi' }, request, response);
-    assert.match(order.message, /Pesanan makanan tidak diproses lewat chatbot/);
-    assert.deepEqual(order.actions, []);
-    assert.deepEqual(order.cards, []);
+    const item = { id: '22222222-2222-4222-8222-222222222222', name: 'Dendeng balado', description: '', price: 38000, isAvailable: true };
+    let assistantCalls = 0;
+    const controller = new ChatMessageController(sessions, { async send() { assistantCalls++; return { status: 'ok', message: 'Ringkasan awal Dendeng balado.', cards: [{ type: 'menu', data: [item] }], actions: [{ id: 'order-item', type: 'order', label: 'Tambahkan 2 porsi Dendeng balado ke pesanan', itemId: item.id, itemName: item.name, unitPrice: item.price, quantity: 2 }], attempted_requests: 0, diagnostics: [] }; } }, { publicList: async () => ({ data: [item] }) });
+    const result = await controller.send({ message: 'pesen dendeng balado 2 porsi' }, request, response);
+    assert.equal(assistantCalls, 1);
+    assert.deepEqual(result.actions, [{ id: 'order-item', type: 'order', label: 'Tambahkan 2 porsi Dendeng balado ke pesanan', itemId: item.id, itemName: item.name, unitPrice: item.price, quantity: 2 }]);
+    assert.equal(result.cards[0].data[0].price, 38000);
   } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
 });
 
-test('food order requests are kept out of assistant and order actions', async () => {
+test('order action not matching the customer request is removed', async () => {
   const old = process.env.INTERNAL_CONTEXT_SECRET;
   process.env.INTERNAL_CONTEXT_SECRET = randomBytes(32).toString('base64url');
   try {
     const sessions = new ChatSessionsService(), session = await sessions.create('demo-padang');
     const request = { headers: { origin: 'http://127.0.0.1:3000', cookie: `restaurant_chat=${session.token}` }, socket: {} }, response = { setHeader() {} };
-    let assistantCalls = 0, menuCalls = 0;
-    const controller = new ChatMessageController(sessions, { async send() { assistantCalls++; throw new Error('Must not reach assistant'); } }, { publicList: async () => { menuCalls++; throw new Error('Must not read menu'); } });
+    const menu = [{ id: '11111111-1111-4111-8111-111111111111', name: 'Rendang sapi', description: '', price: 35000, isAvailable: true }];
+    const controller = new ChatMessageController(sessions, { async send() { return { status: 'ok', message: 'Draft.', cards: [{ type: 'menu', data: menu }], actions: [{ id: 'other', type: 'order', label: 'Sate', itemId: '22222222-2222-4222-8222-222222222222', itemName: 'Sate', unitPrice: 1000, quantity: 2 }], attempted_requests: 0, diagnostics: [] }; } }, { publicList: async () => ({ data: menu }) });
     const result = await controller.send({ message: 'Saya mau pesan 2 porsi Rendang sapi' }, request, response);
-    assert.match(result.message, /Pesanan makanan tidak diproses lewat chatbot/);
+    assert.match(result.message, /belum bisa mencocokkan menu/);
     assert.deepEqual(result.actions, []);
-    assert.deepEqual(result.cards, []);
-    assert.equal(assistantCalls, 0);
-    assert.equal(menuCalls, 0);
+    assert.equal(result.cards.length, 1);
   } finally { if (old === undefined) delete process.env.INTERNAL_CONTEXT_SECRET; else process.env.INTERNAL_CONTEXT_SECRET = old; }
 });
 

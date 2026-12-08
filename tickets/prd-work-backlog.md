@@ -1,6 +1,6 @@
 # Backlog pekerjaan berbasis kebutuhan produk
 
-Branch: `planning/prd-gap-tickets`
+Branch kerja saat ini: `chore/backup-restore-rehearsal`
 
 ## Urutan kerja
 
@@ -9,6 +9,7 @@ Branch: `planning/prd-gap-tickets`
 3. `harden-order-payment-proof.md` — hardening order, idempotency, dan webhook payment.
 4. `verify-rag-tenant-privacy.md` — verifikasi RAG, isolasi tenant, privacy, dan injection.
 5. `demo-operations-proof.md` — verifikasi build, database, backup/restore, fallback, dan demo.
+6. `rehearse-current-backup-restore.md` — ulangi backup/restore pada schema dan migration terbaru.
 
 ## Catatan
 

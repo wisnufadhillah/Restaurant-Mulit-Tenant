@@ -28,8 +28,10 @@ Kegagalan database atau kerusakan data pada saat demonstrasi atau operasional st
 
 - [x] Perintah dump database berjalan sukses tanpa galat izin atau pemotongan skema (`pg_dump` ke `.local/backups/restaurant_*.dump`).
 - [x] Perintah restore pada database sementara selesai dengan kode keluar 0 (`pg_restore` ke `restaurant_restore_test`).
-- [x] Verifikasi skema mengonfirmasi keberadaan seluruh 22 tabel dan constraint integritas (exclusion constraint `reservations_confirmed_no_overlap` aktif).
-- [x] Data kueri sampel membuktikan akun staf, meja, katalog menu, dan jam buka berfungsi normal pasca-pemulihan (tenants 2, outlets 2, dining_tables 9, menu_items 16, weekly_hours 14, reservations 1, orders 2, staff 4).
+- [x] Verifikasi skema mengonfirmasi 23 tabel, 28 foreign key (19 komposit), 66 index, dan exclusion constraint `reservations_confirmed_no_overlap` aktif.
+- [x] Hitungan sumber dan hasil restore cocok: tenants 7, outlets 2, staff 7, menu_items 5, dining_tables 5, weekly_hours 7, reservations 8, orders 17, order_payment_events 1, chat_sessions 655, knowledge_documents 5, menu_uploads 0.
+- [x] Query hitungan entitas, status migrasi dan query sampel berjalan setelah restore; tes overlap ditolak oleh exclusion constraint.
+- [x] Tidak ada metadata foto menu (`menu_uploads` 0) dan direktori `.local/menu-images` tidak tersedia, jadi arsip/manifest foto tidak berlaku pada rehearsal ini.
 - [x] Prosedur langkah-langkah pemulihan terdokumentasi jelas dan siap dipakai jika terjadi insiden saat demonstrasi (`scripts/rehearsal_backup_restore.ps1`).
 
 ## Prosedur Pemulihan Darurat (Runbook)
@@ -49,8 +51,13 @@ Langkah manual darurat jika terjadi insiden saat demo:
 
 ## Status Eksekusi
 
-- Skrip rehearsal `scripts/rehearsal_backup_restore.ps1` berhasil dieksekusi secara live terhadap database lokal (PostgreSQL 17.8 via Docker) dalam 2.16 detik.
-- Hasil verifikasi pasca-restore: 22 tabel, exclusion constraint `reservations_confirmed_no_overlap` terverifikasi aktif, seluruh baris entitas inti utuh, dan database pengujian sementara dibersihkan secara otomatis.
+- Rehearsal dijalankan 8 Desember 2026 dengan image `pgvector/pgvector:0.8.1-pg17` (PostgreSQL 17.8); 22 migrasi terpasang, terakhir `20261207180000_order_fulfillment_status`, tanpa migrasi tertunda.
+- `pg_dump` custom format menghasilkan 153.731 byte; restore ke database unik `rehearsal_20261208_k` selesai sukses. Dump kemudian dibersihkan setelah bukti dicatat.
+- Verifikasi hasil restore: 23 tabel, 28 foreign key (19 komposit), 66 index, 0 enum, seluruh 22 catatan migrasi cocok, dan hitungan entitas di atas sama dengan sumber.
+- Query sampel join reservasi-meja mengembalikan 8 baris yang valid.
+- Negative test mencoba membuat reservasi confirmed pada meja/waktu yang sama dan ditolak oleh `reservations_confirmed_no_overlap`.
+- Tidak ada arsip foto karena direktori file tidak tersedia dan `menu_uploads` kosong. Database target sementara dibersihkan otomatis; database sumber tetap `restaurant`.
+- Durasi rehearsal sukses 1,97 detik (tidak termasuk migrasi Prisma yang melaporkan tidak ada migrasi tertunda). Tidak ada password, token, atau data kontak yang dicatat.
 
 ## Langkah Pengerjaan
 

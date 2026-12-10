@@ -1,7 +1,8 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from "@nestjs/common";
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { ReservationRateLimitException } from "../restaurant/reservation-limiter";
 import { PaymentsDisabledException } from "../restaurant/payments";
+import { RequestAlertTracker } from "./request-alerts";
 
 const errors: Record<number, [string, string]> = {
   400: ["INVALID_REQUEST", "Permintaan tidak valid."],
@@ -18,6 +19,9 @@ const errors: Record<number, [string, string]> = {
 
 @Catch()
 export class ApiErrorFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ApiErrorFilter.name);
+  private readonly alerts = new RequestAlertTracker();
+
   catch(exception: unknown, host: ArgumentsHost) {
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
     const details = exception instanceof HttpException ? exception.getResponse() : null;
@@ -28,12 +32,23 @@ export class ApiErrorFilter implements ExceptionFilter {
       : exception instanceof PaymentsDisabledException
       ? ["PAYMENTS_DISABLED", "Pembayaran belum tersedia."]
       : errors[status] ?? ["INTERNAL_ERROR", "Terjadi gangguan layanan."];
-    const response = host.switchToHttp().getResponse();
+    const logCode = /^[A-Z0-9_]{1,64}$/.test(code) ? code : "HTTP_ERROR";
+    const http = host.switchToHttp();
+    const response = http.getResponse();
+    const request = typeof http.getRequest === "function" ? http.getRequest<{ method?: string; path?: string; url?: string }>() : undefined;
+    const requestId = typeof response.getHeader === "function" && response.getHeader("X-Request-Id")
+      ? String(response.getHeader("X-Request-Id"))
+      : randomUUID();
+    const path = request?.path ?? request?.url?.split("?")[0] ?? "unknown";
+    if (status >= 500) this.logger.error(JSON.stringify({ event: "api.request.error", request_id: requestId, method: request?.method ?? "unknown", path, status }));
+    else if (status >= 400) this.logger.warn(JSON.stringify({ event: "api.request.rejected", request_id: requestId, method: request?.method ?? "unknown", path, status, code: logCode }));
+    const alert = this.alerts.observe(status, path, requestId);
+    if (alert) this.logger.error(JSON.stringify(alert));
     if (exception instanceof PaymentsDisabledException) response.setHeader("Cache-Control", "no-store");
     if (exception instanceof ReservationRateLimitException) {
       response.setHeader("Retry-After", String(exception.retryAfterSeconds));
       response.setHeader("Cache-Control", "no-store");
     }
-    response.status(status).json({ error: { code, message }, request_id: randomUUID() });
+    response.status(status).json({ error: { code, message }, request_id: requestId });
   }
 }

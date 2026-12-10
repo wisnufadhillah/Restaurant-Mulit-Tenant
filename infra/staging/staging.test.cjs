@@ -128,7 +128,7 @@ test('edge route allowlist exposes current business routes but not internal, sch
     '/api/v1/staff/tenants/demo-padang/reservations/id/transitions',
     '/api/v1/staff/tenants/demo-padang/special-hours/2026-01-01',
     '/api/v1/chat/session', '/api/v1/chat/messages', '/api/v1/chat/catalogue/menu',
-    '/api/v1/chat/orders/capabilities', '/api/v1/chat/orders/notification', '/api/v1/chat/orders/id/status',
+    '/api/v1/chat/orders/capabilities', '/api/v1/chat/orders/confirmations', '/api/v1/chat/orders/notification', '/api/v1/chat/orders/id/status',
   ]) assert.ok(regexp.test(path), path);
   for (const path of ['/docs', '/openapi.json', '/api/v1/internal/tenants/demo-padang/menu', '/turn', '/health', '/v2/chat', '/api/v1/dev', '/api/v1/chat/catalogue/unknown', '/api/v1/staff/demo-padang/menu/id', '/api/v1/health/extra']) assert.equal(regexp.test(path), false, path);
 });

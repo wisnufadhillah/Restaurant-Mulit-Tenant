@@ -1,0 +1,4 @@
+Contact: https://github.com/wisnufadhillah/Restaurant-Mulit-Tenant/security/advisories/new
+Policy: https://github.com/wisnufadhillah/Restaurant-Mulit-Tenant/security/policy
+Expires: 2027-06-30T23:59:59Z
+Preferred-Languages: id, en

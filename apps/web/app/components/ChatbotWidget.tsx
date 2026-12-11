@@ -415,7 +415,7 @@ export default function ChatbotWidget() {
                 {orderBusy ? "Memproses…" : orderQuote ? "Konfirmasi pesanan & lanjut ke Snap" : "Tampilkan ringkasan final"}
               </button>
             </>}
-            {order && <div role="status"><p>Order {order.code} tersimpan · Total {rupiah.format(order.orderTotal)} · Pembayaran: {order.paymentStatus}</p>{order.redirectUrl && order.paymentStatus !== "settlement" && <a href={order.redirectUrl} target="_blank" rel="noopener noreferrer">Bayar melalui Midtrans Snap</a>}</div>}
+            {order && <div role="status"><p>Order {order.code} tersimpan · Total {rupiah.format(order.orderTotal)} · Pembayaran: {order.paymentStatus}</p>{order.redirectUrl && order.paymentStatus !== "settlement" && <a className="sela-payment-button" href={order.redirectUrl} target="_blank" rel="noopener noreferrer"><span>Bayar sekarang</span><small>Checkout aman melalui Midtrans</small></a>}</div>}
             <p className="sela-chat-error" role="status">{orderNotice}</p>
           </section>}
           {showManualFallback && <p className="sela-chat-fallback" role="status">Chat sedang kesulitan membantu reservasi. <a href="#reservasi" onClick={close}>Isi form manual</a></p>}

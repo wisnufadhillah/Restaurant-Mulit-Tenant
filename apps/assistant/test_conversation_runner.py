@@ -428,6 +428,50 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('langsung jawab tanpa mengulang Halo', system)
         self.assertIn('Jangan menambah aturan cutoff/durasi kecuali ditanya', system)
 
+    async def test_menu_recommendation_prefetches_catalogue_before_model_answer(self):
+        calls = []
+        item = {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Dendeng balado', 'description': 'Lauk pedas dengan cabai merah', 'price': 38000, 'isAvailable': True}
+        def model(request):
+            payload = json.loads(request.content)
+            calls.append(payload)
+            self.assertIn('SUMBER_MENU_DATA', json.dumps(payload, ensure_ascii=False))
+            return httpx.Response(200, json={'id': 'synthetic', 'object': 'chat.completion', 'created': 1, 'model': MODEL, 'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'Dendeng balado cocok kalau Anda mencari lauk pedas, harganya Rp38.000.'}, 'finish_reason': 'stop'}]})
+        def api(request):
+            self.assertEqual(request.url.path, '/api/v1/internal/tenants/demo-padang/menu')
+            return httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'})
+        result = await run_conversation('Halo, rekomendasi menu masakan Padang yang pedas apa?', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(len(calls), 1)
+        self.assertIn('Dendeng balado', result['message'])
+        self.assertEqual(result['cards'], [{'type': 'menu', 'data': [item]}])
+
+    async def test_menu_recommendation_never_invents_item_when_catalogue_is_empty_or_reply_is_unsupported(self):
+        def forbidden(request):
+            self.fail('An empty catalogue must abstain before model inference')
+        empty = await run_conversation('Rekomendasi menu yang pedas?', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(lambda request: httpx.Response(200, json={'data': [], 'source': 'restaurant_api'})))
+        self.assertEqual(empty['message'], 'Belum ada menu aktif yang bisa saya tampilkan.')
+
+        item = {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Dendeng balado', 'description': 'Lauk pedas', 'price': 38000, 'isAvailable': True}
+        def hallucinating_model(request):
+            return httpx.Response(200, json={'id': 'synthetic', 'object': 'chat.completion', 'created': 1, 'model': MODEL, 'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'Ayam Pop cocok untuk Anda.'}, 'finish_reason': 'stop'}]})
+        unsupported = await run_conversation('Rekomendasi menu yang pedas?', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(hallucinating_model), api_transport=httpx.MockTransport(lambda request: httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'})))
+        self.assertIn('Dendeng balado', unsupported['message'])
+        self.assertNotIn('Ayam Pop', unsupported['message'])
+
+    async def test_unknown_restaurant_policy_questions_abstain_without_model_guess(self):
+        questions = ['Harga sudah termasuk nasi atau belum?', 'Apakah sudah ada di Google Maps?', 'Bisa order lewat ShopeeFood atau GoFood?']
+        def forbidden(request):
+            self.fail('Unknown restaurant policy/channel facts must not invoke model inference')
+        def api(request):
+            self.assertEqual(request.url.path, '/api/v1/internal/tenants/demo-padang/knowledge')
+            return httpx.Response(200, json={'data': [], 'source': 'restaurant_knowledge'})
+        for question in questions:
+            with self.subTest(question=question):
+                result = await run_conversation(question, SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+                self.assertEqual(result['status'], 'ok')
+                self.assertIn('belum memiliki sumber FAQ', result['message'])
+                self.assertEqual(result['cards'], [{'type': 'knowledge', 'data': []}])
+
     async def test_knowledge_tool_uses_bound_tenant_and_empty_results_override_model_guess(self):
         calls = []
         def model(request):

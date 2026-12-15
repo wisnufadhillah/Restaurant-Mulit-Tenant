@@ -5,8 +5,8 @@ import re
 KNOWLEDGE_GUIDANCE = 'Berikut cuplikan sumber FAQ yang cocok. Periksa judul dan revision pada kartu sumber; informasi yang tidak tercantum belum dapat dipastikan.'
 
 def knowledge_question(message):
-    """Conservative explicit policy intents, not a universal semantic classifier."""
-    return bool(re.search(r'\b(?:faq|kebijakan|parkir|halal|alergen|alergi|kue|hewan|dekorasi|fasilitas|kursi roda|makanan dari luar|barang tertinggal|akun|kode referensi|ringkasan|konfirmasi terputus|respons terputus|akses privat|pemulihan)\b', message, flags=re.IGNORECASE))
+    """Conservative policy/channel intents that require published restaurant evidence."""
+    return bool(re.search(r'\b(?:faq|kebijakan|parkir|halal|alergen|alergi|kue|hewan|dekorasi|fasilitas|kursi roda|makanan dari luar|barang tertinggal|akun|kode referensi|ringkasan|konfirmasi terputus|respons terputus|akses privat|pemulihan|google\s+maps?|gofood|shopee\s*food|shopeefood|delivery|diantar|termasuk\s+nasi)\b', message, flags=re.IGNORECASE))
 
 NO_KNOWLEDGE = 'Saya belum memiliki sumber FAQ yang sesuai untuk memastikan jawabannya. Silakan tanyakan informasi lain atau gunakan halaman restoran.'
 

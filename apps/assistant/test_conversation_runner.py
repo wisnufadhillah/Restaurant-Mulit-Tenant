@@ -22,6 +22,24 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parse_complete_reservation('reservasi Jumat depan jam 13:30 WIB buat 4 orang', monday),
             {'date': '2026-12-18', 'time': '13:30', 'party_size': 4})
 
+    async def test_today_reservation_with_extra_spaces_only_asks_for_missing_party_size(self):
+        def forbidden(request):
+            self.fail('Reservation clarification should not depend on model or API')
+        result = await run_conversation('halo, aku mau booking tempat hari  ini untuk jam 6 sore apakah bisa?', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
+        self.assertEqual(result['message'], 'Agar saya cek ketersediaan, mohon lengkapi jumlah tamu.')
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_reservation_followup_explains_missing_field_instead_of_repeating_prompt(self):
+        def forbidden(request):
+            self.fail('A clarification question should not call model or API')
+        history = [
+            {'role': 'user', 'content': 'halo, aku mau booking tempat hari ini untuk jam 6 sore apakah bisa?'},
+            {'role': 'assistant', 'content': 'Agar saya cek ketersediaan, mohon lengkapi jumlah tamu.'},
+        ]
+        result = await run_conversation('apa yang perlu di isi?', SETTINGS, 'demo-padang', HEADERS, history=history, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
+        self.assertEqual(result['message'], 'Untuk cek ketersediaan, mohon isi jumlah tamu.')
+        self.assertEqual(result['attempted_requests'], 0)
+
     async def test_incomplete_reservation_asks_for_missing_date_without_model_or_api(self):
         def forbidden(request):
             self.fail('A missing reservation detail should be asked without depending on model or API')
@@ -145,6 +163,15 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['attempted_requests'], 0)
         self.assertEqual(result['cards'], [])
 
+    async def test_lookup_by_guest_name_explains_private_confirmation_boundary(self):
+        def forbidden(request):
+            self.fail('Guest-name lookup must not call model or API')
+        result = await run_conversation('Coba cek, apakah reservasi atas nama Islaye sudah ada?', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(forbidden))
+        self.assertIn('tidak bisa mencari reservasi berdasarkan nama', result['message'])
+        self.assertIn('belum menjadi reservasi', result['message'])
+        self.assertEqual(result['actions'], [{'id': 'reservation-form', 'type': 'navigate', 'label': 'Lengkapi form reservasi', 'target': '#reservasi'}])
+        self.assertEqual(result['attempted_requests'], 0)
+
     async def test_view_and_cancel_booking_redirect_to_private_receipt_without_model_or_api(self):
         def forbidden(request):
             self.fail('Booking redirect must not call model or API')
@@ -198,7 +225,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(availability_calls, [{'date': '2026-12-04', 'time': '13:30', 'partySize': '4'}])
         self.assertEqual([event['tool'] for event in audit_events], ['check_availability', 'check_availability'])
         self.assertIn('4 Desember 2026', result['message'])
-        self.assertIn('belum ditahan', result['message'])
+        self.assertIn('belum dipesan', result['message'])
         self.assertEqual(result['attempted_requests'], 0)
         action = result['actions'][0]
         self.assertEqual(action['date'], parsed['date'])
@@ -428,22 +455,32 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('langsung jawab tanpa mengulang Halo', system)
         self.assertIn('Jangan menambah aturan cutoff/durasi kecuali ditanya', system)
 
-    async def test_menu_recommendation_prefetches_catalogue_before_model_answer(self):
-        calls = []
+    async def test_menu_recommendation_uses_catalogue_without_model_inference(self):
         item = {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Dendeng balado', 'description': 'Lauk pedas dengan cabai merah', 'price': 38000, 'isAvailable': True}
-        def model(request):
-            payload = json.loads(request.content)
-            calls.append(payload)
-            self.assertIn('SUMBER_MENU_DATA', json.dumps(payload, ensure_ascii=False))
-            return httpx.Response(200, json={'id': 'synthetic', 'object': 'chat.completion', 'created': 1, 'model': MODEL, 'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'Dendeng balado cocok kalau Anda mencari lauk pedas, harganya Rp38.000.'}, 'finish_reason': 'stop'}]})
+        def forbidden(request):
+            self.fail('Recommendation should use the validated catalogue without model inference')
         def api(request):
             self.assertEqual(request.url.path, '/api/v1/internal/tenants/demo-padang/menu')
             return httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'})
-        result = await run_conversation('Halo, rekomendasi menu masakan Padang yang pedas apa?', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(model), api_transport=httpx.MockTransport(api))
+        for prompt in ['rekomendasi makanan yang pedas apa?', 'yang pedas apa?', 'halo, rekomendasi menu masakan padang yang pedas apa aja?']:
+            with self.subTest(prompt=prompt):
+                result = await run_conversation(prompt, SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
+                self.assertEqual(result['status'], 'ok')
+                self.assertIn('Dendeng balado', result['message'])
+                self.assertIn('belum lengkap', result['message'])
+                self.assertEqual(result['attempted_requests'], 0)
+                self.assertEqual(result['cards'], [{'type': 'menu', 'data': [item]}])
+
+    async def test_unrecorded_gurih_preference_does_not_list_entire_menu_or_invent_item(self):
+        item = {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Dendeng balado', 'description': 'Lauk pedas dengan cabai merah', 'price': 38000, 'isAvailable': True}
+        def forbidden(request):
+            self.fail('A taste preference without evidence must not invoke model inference')
+        result = await run_conversation('rekomendasi makan padang hari ini yang gurih apa?', SETTINGS, 'demo-padang', HEADERS, model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(lambda request: httpx.Response(200, json={'data': [item], 'source': 'restaurant_api'})))
         self.assertEqual(result['status'], 'ok')
-        self.assertEqual(len(calls), 1)
-        self.assertIn('Dendeng balado', result['message'])
-        self.assertEqual(result['cards'], [{'type': 'menu', 'data': [item]}])
+        self.assertIn('Informasi rasa gurih belum tercatat', result['message'])
+        self.assertNotIn('Ayam pop', result['message'].casefold())
+        self.assertNotIn('Telur balado', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
 
     async def test_menu_recommendation_never_invents_item_when_catalogue_is_empty_or_reply_is_unsupported(self):
         def forbidden(request):

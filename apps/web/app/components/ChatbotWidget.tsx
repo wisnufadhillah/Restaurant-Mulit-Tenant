@@ -333,7 +333,7 @@ export default function ChatbotWidget() {
 
       <dialog
         id="ai-chatbot-dialog"
-        className="senja-dialog sela-chat-panel"
+        className={`senja-dialog sela-chat-panel${reservationAction ? " sela-chat-panel-reservation" : ""}`}
         ref={dialog}
         onClose={() => { setOpen(false); setReservationAction(null); }}
         aria-labelledby="assistant-heading"
@@ -343,10 +343,10 @@ export default function ChatbotWidget() {
             AI
           </span>
           <div>
-            <h2 id="assistant-heading">Asisten AI</h2>
-            <p>Asisten restoran</p>
+            <h2 id="assistant-heading">{reservationAction ? "Reservasi meja" : "Asisten AI"}</h2>
+            <p>{reservationAction ? "Isi data kunjungan secara privat" : "Asisten restoran"}</p>
           </div>
-          {messages.length > 0 && (
+          {messages.length > 0 && !reservationAction && (
             <button type="button" className="sela-chat-reset" onClick={resetChat}>
               Reset
             </button>
@@ -393,7 +393,7 @@ export default function ChatbotWidget() {
         </div>
 
         {reservationAction && <ChatReservationForm key={`${reservationAction.date}-${reservationAction.time}-${reservationAction.partySize}`} action={reservationAction} onClose={close} />}
-        <footer className="sela-chat-footer">
+        <footer className="sela-chat-footer" hidden={Boolean(reservationAction)}>
           {orderLines.length > 0 && <section className="sela-chat-card sela-order-draft" aria-label="Ringkasan pesanan">
             <h3>Draft pesanan</h3>
             {orderLines.map(line => <div className="sela-order-line" key={line.id}>

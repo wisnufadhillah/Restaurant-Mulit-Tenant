@@ -40,6 +40,16 @@ class GatewayTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(closed, [True])
         self.assertEqual(result.message, FALLBACK)
 
+    async def test_recommendation_failure_uses_customer_friendly_menu_recovery(self):
+        async def runner(message, budget):
+            budget.consume()
+            raise RuntimeError("provider unavailable")
+        result = await execute_offline("rekomendasikan menu masakan pedas", runner)
+        self.assertEqual(result.status, "unavailable")
+        self.assertIn("rekomendasi menu", result.message)
+        self.assertIn("menu lengkap", result.message)
+        self.assertNotIn("form web restoran", result.message)
+
     async def test_failure_does_not_expose_exception_or_retry(self):
         async def runner(message, budget):
             budget.consume()

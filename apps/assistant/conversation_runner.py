@@ -29,7 +29,36 @@ def local_now():
 
 def menu_recommendation_question(message):
     """Detect preference-based menu requests that need the live catalogue first."""
-    return bool(re.search(r'\b(?:rekomendasi|rekomendasikan|saran|sarankan|pedas|tidak\s+pedas|vegetarian|rendah\s+kalori)\b', message, flags=re.IGNORECASE))
+    return bool(re.search(r'\b(?:rekomendasi|rekomendasikan|saran|sarankan|pedas|gurih|manis|asin|asam|segar|tidak\s+pedas|vegetarian|rendah\s+kalori)\b', message, flags=re.IGNORECASE))
+
+
+def menu_recommendation_preference(message):
+    text = message.casefold()
+    if re.search(r'\b(?:pedas|cita\s+rasa\s+pedas|bercabai)\b', text):
+        return 'pedas', ('pedas', 'balado', 'sambal', 'cabai', 'cabe')
+    if re.search(r'\bgurih\b', text):
+        return 'gurih', ('gurih',)
+    if re.search(r'\bmanis\b', text):
+        return 'manis', ('manis',)
+    if re.search(r'\basin\b', text):
+        return 'asin', ('asin',)
+    if re.search(r'\basam\b', text):
+        return 'asam', ('asam',)
+    if re.search(r'\bsegar\b', text):
+        return 'segar', ('segar',)
+    return None, ()
+
+
+def menu_recommendation_reply(message, items):
+    """Recommend only catalogue matches, while being explicit when taste data is absent."""
+    preference, keywords = menu_recommendation_preference(message)
+    if preference:
+        matches = [item for item in items if any(keyword in f"{item['name']} {item['description']}".casefold() for keyword in keywords)]
+        if matches:
+            choices = ', '.join(f"{item['name']} (Rp{item['price']:,})".replace(',', '.') for item in matches[:3])
+            return f"Yang paling mendekati rasa {preference} dari katalog adalah {choices}. Detail rasanya belum lengkap, jadi silakan konfirmasi tingkat rasanya sebelum memesan."
+        return f"Informasi rasa {preference} belum tercatat pada menu. Saya belum bisa memastikan pilihan yang sesuai tanpa menebak. Silakan lihat menu lengkap atau tanyakan langsung ke restoran."
+    return 'Preferensi rasa belum tercatat pada menu. Silakan lihat menu lengkap agar bisa memilih dengan lebih tepat.'
 
 
 def reservation_date_conflict(message, now):
@@ -209,7 +238,7 @@ def reservation_availability_reply(request, data):
     date_label = f'{WEEKDAYS[requested_date.weekday()].capitalize()}, {requested_date.day} {MONTHS_ID[requested_date.month - 1]} {requested_date.year}'
     time_label = request['time'].replace(':', '.')
     if data['available']:
-        return f'{date_label} pukul {time_label} WIB tersedia untuk {request["party_size"]} orang. Slot belum ditahan; pilih Lanjutkan reservasi untuk mengisi nama dan nomor telepon.'
+        return f'{date_label} pukul {time_label} WIB tersedia untuk {request["party_size"]} orang. Meja belum dipesan dan ketersediaan bisa berubah; pilih Lanjutkan reservasi untuk mengisi nama dan nomor telepon.'
     reason = data.get('reason')
     if reason == 'outside_hours':
         return f'{date_label} pukul {time_label} WIB berada di luar jam operasional. Sebutkan jam lain pada tanggal tersebut.'
@@ -228,7 +257,7 @@ def reservation_availability_reply(request, data):
 def reservation_clarification(message):
     if not asks_reservation(message):
         return None
-    text = message.casefold().replace("jum'at", 'jumat').replace('jum’at', 'jumat')
+    text = re.sub(r'\s+', ' ', message.casefold().replace("jum'at", 'jumat').replace('jum’at', 'jumat')).strip()
     if not re.search(r'\b(?:mau|ingin|pengen|buat|bikin|pesan|booking)\b', text):
         return None
     if re.search(r'\b(?:aturan|syarat|kebijakan|cara|biaya)\b', text):
@@ -262,7 +291,7 @@ def reservation_clarification(message):
         party_text = NUMBER_WORDS.get(party_match.group(1), party_match.group(1))
         return f'Jam {time_text} untuk {party_text} orang. Tanggal berapa yang Anda inginkan?'
     if missing == ['tanggal', 'jam', 'jumlah tamu']:
-        return 'Tanggal, jam, dan jumlah tamu berapa untuk reservasi?'
+        return 'Silahkan isi Tanggal, jam, dan jumlah tamu berapa untuk reservasi?'
     return f'Agar saya cek ketersediaan, mohon lengkapi {" dan ".join(missing)}.'
 
 
@@ -328,6 +357,19 @@ def apply_reservation_followup(prompt, message, clarification):
     return f'{prompt} {normalize_reservation_reply(message, fields)}'.strip()
 
 
+def reservation_clarification_help(message, history):
+    if not isinstance(history, list) or not history or not isinstance(history[-1], dict) or history[-1].get('role') != 'assistant':
+        return None
+    fields = reservation_clarification_fields(history[-1].get('content'))
+    if not fields or not re.search(r'\b(?:apa|yang)\b.*\b(?:isi|dibutuhkan|diperlukan)\b|\b(?:perlu|harus)\s+isi\b', message.casefold()):
+        return None
+    labels = {'tanggal': 'tanggal reservasi', 'jam': 'jam reservasi', 'jumlah tamu': 'jumlah tamu'}
+    requested = [labels[field] for field in fields]
+    if len(requested) == 1:
+        return f"Untuk cek ketersediaan, mohon isi {requested[0]}."
+    return 'Untuk cek ketersediaan, mohon isi ' + ' dan '.join(requested) + '.'
+
+
 def reservation_followup_prompt(message, history):
     if not isinstance(history, list) or len(history) < 2 or not isinstance(history[-2], dict) or history[-2].get('role') != 'user' or not isinstance(history[-2].get('content'), str):
         return message
@@ -379,9 +421,12 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
         pending_reservation_clarification = isinstance(history, list) and bool(history) and isinstance(history[-1], dict) and reservation_clarification_fields(history[-1].get('content')) is not None
         if greeting is not None and not pending_reservation_clarification:
             return greeting
+        if re.search(r'\b(?:cek|lihat|periksa|status)\b.*\b(?:reservasi|booking)\b.*\b(?:atas\s+nama|nama)\b|\b(?:atas\s+nama|nama)\b.*\b(?:reservasi|booking)\b', prompt, re.IGNORECASE):
+            reservation_action = {'id': 'reservation-form', 'type': 'navigate', 'label': 'Lengkapi form reservasi', 'target': '#reservasi'}
+            return 'Saya tidak bisa mencari reservasi berdasarkan nama lewat chat. Dari percakapan ini, slot baru dicek dan belum menjadi reservasi. Lengkapi nama serta nomor telepon di form privat, lalu konfirmasi. Jika reservasi sudah pernah dikonfirmasi, gunakan receipt privat untuk melihat statusnya.'
         if re.search(r'\b(?:lihat|cek|periksa|ubah|batalkan|pembatalan|status)\b.*\b(?:reservasi|booking)\b|\b(?:reservasi|booking)\b.*\b(?:lihat|cek|periksa|ubah|batalkan|pembatalan|status)\b', prompt, re.IGNORECASE):
-            reservation_action = {'id': 'reservation-receipt', 'type': 'navigate', 'label': 'Buka receipt reservasi', 'target': '#reservasi'}
-            return 'Untuk melihat atau membatalkan reservasi, gunakan receipt privat pada halaman reservasi.'
+            reservation_action = {'id': 'reservation-receipt', 'type': 'navigate', 'label': 'Buka receipt privat', 'target': '#reservasi'}
+            return 'Untuk melihat atau membatalkan reservasi yang sudah dikonfirmasi, gunakan receipt privat pada halaman reservasi.'
         keys = [key.strip() for key in os.environ.get('OPENROUTER_KEYS', '').split(',') if key.strip()] or [checked.api_key]
         inner_transport = model_transport or RotatingOpenRouterTransport(httpx.AsyncHTTPTransport(retries=0), keys)
         transport = BudgetTransport(inner_transport, budget, checked.model_id)
@@ -565,8 +610,12 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     menu_prefetched = await read('menu')
                     if not menu_prefetched['data']:
                         return source_reply(cards)
+                    return menu_recommendation_reply(prompt, menu_prefetched['data'])
                 if re.search(r'\b(?:pesan|pesen|memesan|pesankan|order|siapkan|susun|buatkan|tambahkan|tambah|ambil|ambilkan)\b', prompt, re.IGNORECASE) and not asks_reservation(prompt):
                     return await prepare_order()
+                clarification_help = None if reservation_context else reservation_clarification_help(prompt, history)
+                if clarification_help:
+                    return clarification_help
                 reservation_prompt = prompt if reservation_context else reservation_followup_prompt(prompt, history)
                 clarification = None if reservation_context else reservation_clarification(reservation_prompt)
                 if clarification:

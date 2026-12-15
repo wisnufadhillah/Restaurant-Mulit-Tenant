@@ -3,8 +3,19 @@ import asyncio
 from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 import math
+import re
 
-FALLBACK = "Informasi belum tersedia. Silakan gunakan halaman atau form web restoran."
+FALLBACK = "Informasi belum tersedia. Silakan gunakan halaman restoran atau coba lagi nanti."
+
+
+def fallback_message(message):
+    """Give customers an intent-specific recovery path when inference is unavailable."""
+    text = message.casefold() if isinstance(message, str) else ""
+    if re.search(r'\b(?:rekomendasi|rekomendasikan|saran|sarankan|pedas|vegetarian|makanan|menu)\b', text):
+        return "Maaf, rekomendasi menu belum bisa dimuat sekarang. Silakan buka menu lengkap untuk memilih, atau coba lagi sebentar."
+    if re.search(r'\b(?:pesan|pesen|memesan|order|pesanan)\b', text):
+        return "Maaf, menu belum bisa dimuat sekarang. Silakan buka menu lengkap untuk memilih, atau coba lagi sebentar."
+    return FALLBACK
 
 
 class BudgetExceeded(RuntimeError):
@@ -50,11 +61,11 @@ async def execute_offline(message: str, runner: Runner, *, timeout_seconds: floa
         async with asyncio.timeout(timeout_seconds):
             output = await runner(message.strip(), budget)
         if not isinstance(output, str) or not output.strip() or len(output) > 8000:
-            return ExecutionResult("invalid_output", FALLBACK, budget.used)
+            return ExecutionResult("invalid_output", fallback_message(message), budget.used)
         return ExecutionResult("ok", output, budget.used)
     except BudgetExceeded:
-        return ExecutionResult("budget_exhausted", FALLBACK, budget.used)
+        return ExecutionResult("budget_exhausted", fallback_message(message), budget.used)
     except TimeoutError:
-        return ExecutionResult("timeout", FALLBACK, budget.used)
+        return ExecutionResult("timeout", fallback_message(message), budget.used)
     except Exception:
-        return ExecutionResult("unavailable", FALLBACK, budget.used)
+        return ExecutionResult("unavailable", fallback_message(message), budget.used)

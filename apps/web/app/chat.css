@@ -23,6 +23,18 @@
   font-family: inherit;
 }
 .sela-chat-panel[open] { display: flex; flex-direction: column; }
+.sela-chat-panel-reservation .sela-chat-log { display: none; }
+.senja-dialog.sela-chat-panel.sela-chat-panel-reservation { height: auto; max-height: calc(100dvh - 24px); }
+.sela-chat-panel-reservation > .sela-chat-card { flex: 0 1 auto; min-height: 0; max-height: calc(100dvh - 96px); overflow-y: auto; margin: 0; padding: 20px; border: 0; border-top: 1px solid var(--senja-line); background: #fffdf7; }
+.sela-chat-panel-reservation > .sela-chat-card strong { display: block; color: #20392b; font-size: 18px; line-height: 1.3; }
+.sela-chat-panel-reservation > .sela-chat-card > p { margin: 8px 0 18px; color: #536358; line-height: 1.5; }
+.sela-chat-panel-reservation > .sela-chat-card label { gap: 6px; margin-top: 14px; color: #20392b; font-size: 12px; }
+.sela-chat-panel-reservation > .sela-chat-card input { border-radius: 10px; }
+.sela-chat-panel-reservation > .sela-chat-card > button { width: 100%; min-height: 48px; margin-top: 18px; border-radius: 12px; background: #1e4b38; color: #fffdf5; font-weight: 700; }
+.sela-chat-panel-reservation > .sela-chat-card > button:disabled { background: #87988d; }
+.sela-chat-panel-reservation > .sela-chat-card p[role="alert"] { margin: 10px 0 0; }
+.sela-chat-panel-reservation > .sela-chat-card button + button { background: var(--senja-paper); color: var(--senja-ink); }
+.sela-chat-panel-reservation > .sela-chat-footer[hidden] { display: none; }
 .sela-chat-launcher[hidden] { display: none; }
 .sela-chat-panel::backdrop { background: rgb(20 40 30 / .15); }
 .sela-chat-panel .sela-chat-header { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: #fffdf7; color: #20392b; border-bottom: 1px solid var(--senja-line); flex-shrink: 0; }
@@ -106,6 +118,8 @@
 .sela-chat-cart-notice:empty { display: none; }
 .sela-chat-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 @media (max-width: 40rem) {
+  .senja-dialog.sela-chat-panel.sela-chat-panel-reservation { height: auto; max-height: calc(100dvh - 24px); width: min(420px, calc(100% - 24px)); }
+  .sela-chat-panel-reservation > .sela-chat-card { max-height: calc(100dvh - 88px); padding: 18px 16px max(18px, env(safe-area-inset-bottom)); }
   .sela-chat-launcher { inset-inline-end: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); }
   .senja-dialog.sela-chat-panel { inset: auto 12px max(12px, env(safe-area-inset-bottom)) auto; width: min(420px, calc(100% - 24px)); height: min(650px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); border-radius: 18px; }
   .sela-chat-log { padding-inline: 14px; }

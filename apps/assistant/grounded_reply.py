@@ -45,7 +45,7 @@ def source_reply(cards):
         if card['type'] == 'availability':
             data = card['data']
             if data['available']:
-                return 'Ada slot yang terlihat tersedia pada waktu tersebut. Slot belum ditahan; lanjutkan ke form reservasi untuk memeriksa dan mengonfirmasi.'
+                return 'Ada slot yang terlihat tersedia pada waktu tersebut. Meja belum dipesan dan ketersediaan bisa berubah; lanjutkan ke form reservasi untuk memeriksa dan mengonfirmasi.'
             return 'Belum ada meja yang tersedia pada waktu tersebut. Coba pilih waktu lain melalui form reservasi.'
         if card['type'] == 'knowledge' and card['data']:
             return card['data'][0]['text']

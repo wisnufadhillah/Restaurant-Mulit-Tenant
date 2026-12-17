@@ -1,11 +1,10 @@
 const path = require("node:path");
-const fs = require("node:fs");
 const { spawn, spawnSync } = require("node:child_process");
 const root = path.resolve(__dirname, "../..");
 require("dotenv").config({ path: path.join(__dirname, ".env"), override: false, quiet: true });
 require("dotenv").config({ path: path.join(root, ".env"), override: false, quiet: true });
 
-const assistant = path.join(root, "apps", "assistant");
+const agnoV2 = path.join(root, "agno-v2");
 const children = [];
 let stopping = false;
 
@@ -26,23 +25,17 @@ function stop(code = 0) {
   setTimeout(() => process.exit(exitCode), 250);
 }
 
-const assistantSync = spawnSync("uv", ["sync", "--project", assistant, "--locked"], {
-  cwd: assistant,
+const agnoSync = spawnSync("uv", ["sync", "--project", agnoV2, "--locked"], {
+  cwd: root,
   stdio: "inherit",
 });
-if (assistantSync.error || assistantSync.status !== 0) {
-  console.error("Environment assistant lokal gagal disiapkan.");
+if (agnoSync.error || agnoSync.status !== 0) {
+  console.error("Environment Agno V2 lokal gagal disiapkan.");
   process.exit(1);
 }
 
-const python = path.join(assistant, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-if (!fs.existsSync(python)) {
-  console.error("Python environment assistant tidak ditemukan.");
-  process.exit(1);
-}
-
-const conversation = spawn(python, ["conversation_server.py"], {
-  cwd: assistant,
+const conversation = spawn("uv", ["run", "--project", agnoV2, "--locked", "uvicorn", "app.main:app", "--app-dir", agnoV2, "--host", "127.0.0.1", "--port", "8010", "--no-access-log"], {
+  cwd: root,
   stdio: "inherit",
 });
 children.push(conversation);
@@ -54,12 +47,12 @@ const api = spawn(process.execPath, [path.join(__dirname, "dist", "main.js")], {
 children.push(api);
 
 conversation.on("error", error => {
-  console.error(`Agno gagal dijalankan: ${error.message}`);
+  console.error(`Agno V2 gagal dijalankan: ${error.message}`);
   stop(1);
 });
 conversation.on("exit", (code, signal) => {
   if (!stopping) {
-    console.error(`Assistant exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "none"}).`);
+    console.error(`Agno V2 exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "none"}).`);
     stop(1);
   }
 });

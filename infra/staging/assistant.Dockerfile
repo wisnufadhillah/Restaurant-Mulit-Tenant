@@ -10,7 +10,6 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app/agno-v2
 COPY --from=build /app/agno-v2 /app/agno-v2
-COPY apps/assistant /app/apps/assistant
 COPY infra/staging/assistant-entrypoint.py /app/infra/staging/assistant-entrypoint.py
 USER 10001:10001
 ENTRYPOINT ["python", "/app/infra/staging/assistant-entrypoint.py"]

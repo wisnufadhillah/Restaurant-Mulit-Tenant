@@ -9,15 +9,15 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'apps/assistant'))
+sys.path.insert(0, str(ROOT / 'agno-v2'))
 import httpx
-from private_config import load_model_settings
-from async_runner import _run_with_transports
+from app.core.private_config import load_model_settings
+from app.core.async_runner import _run_with_transports
 
 
 async def smoke():
     logging.disable(logging.CRITICAL)
-    settings = load_model_settings((ROOT / 'apps/assistant/.env').resolve(), {})
+    settings = load_model_settings((ROOT / 'agno-v2/.env').resolve(), {})
     async with httpx.AsyncClient(timeout=15, trust_env=False, follow_redirects=False) as client:
         response = await client.get('https://openrouter.ai/api/v1/models')
         response.raise_for_status()

@@ -8,19 +8,19 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'apps/assistant'))
+sys.path.insert(0, str(ROOT / 'agno-v2'))
 import httpx
-from agent_factory import ModelSettings
-from private_config import load_model_settings
-from async_runner import _run_with_transports
-from model_failover import run_failover
+from app.core.agent_factory import ModelSettings
+from app.core.private_config import load_model_settings
+from app.core.async_runner import _run_with_transports
+from app.core.model_failover import run_failover
 
 MODELS = ('nvidia/nemotron-3.5-lightning:free', 'poolside/laguna-xs-2.1:free')
 
 
 async def smoke():
     logging.disable(logging.CRITICAL)
-    original = load_model_settings((ROOT / 'apps/assistant/.env').resolve(), {})
+    original = load_model_settings((ROOT / 'agno-v2/.env').resolve(), {})
     async with httpx.AsyncClient(timeout=15, trust_env=False, follow_redirects=False) as client:
         response = await client.get('https://openrouter.ai/api/v1/models')
         response.raise_for_status()

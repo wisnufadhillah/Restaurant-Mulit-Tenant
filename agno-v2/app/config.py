@@ -10,7 +10,6 @@ _project_root = _service_root.parent
 load_dotenv(_service_root / ".env")
 load_dotenv(_project_root / ".env.local")
 load_dotenv(_project_root / ".env")
-load_dotenv(_project_root / "apps" / "assistant" / ".env")
 
 
 @dataclass(frozen=True)

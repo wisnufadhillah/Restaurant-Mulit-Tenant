@@ -1,6 +1,6 @@
 """Read-only public catalogue tool; no database or private-session access."""
 from pydantic import ValidationError
-from restaurant_schema import RestaurantResponse
+from .restaurant_schema import RestaurantResponse
 import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit

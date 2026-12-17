@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from app.main import app, build_actions
 from app.schemas import GatewayRequest
 from app.main import run_gateway
-from agent_factory import ModelSettings
+from app.core.agent_factory import ModelSettings
 
 MODEL = 'example/demo:free'
 SETTINGS = ModelSettings(MODEL, (MODEL,), secrets.token_urlsafe(32))
@@ -99,7 +99,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(api))
         self.assertEqual(result['status'], 'ok')
         self.assertEqual(result['actions'], [
-            {'id': item_id, 'type': 'order', 'label': 'Tambah Rendang sapi ke pesanan', 'itemId': item_id, 'quantity': 2},
+            {'id': item_id, 'type': 'order', 'label': 'Tambah Rendang sapi ke pesanan', 'itemId': item_id, 'itemName': 'Rendang sapi', 'unitPrice': 35000, 'quantity': 2},
             {'id': 'menu-section', 'type': 'navigate', 'label': 'Lihat menu lengkap', 'target': '#menu'},
         ])
         self.assertEqual(result['attempted_requests'], 0)

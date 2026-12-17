@@ -13,8 +13,8 @@ for _logger_name in ("agno", "agno.tools", "agno.tools.function"):
     logging.getLogger(_logger_name).disabled = True
 
 
-def build_actions(message: str, cards: list[dict], status: str, proposals: list[dict] | None = None) -> list[dict[str, object]]:
-    """Build allowlisted UI actions from validated agent proposals and cards."""
+def build_actions(message: str, cards: list[dict], status: str, proposals: list[dict] | None = None, existing: list[dict] | None = None) -> list[dict[str, object]]:
+    """Build allowlisted UI actions from validated core actions, proposals and cards."""
     text = message.casefold()
     actions: list[dict[str, object]] = []
 
@@ -29,10 +29,18 @@ def build_actions(message: str, cards: list[dict], status: str, proposals: list[
             add({"id": "reservation-details", "type": "reservation", "label": "Lanjutkan reservasi", "target": "#reservasi", **details})
         else:
             add({"id": "reservation-form", "type": "navigate", "label": "Buka form reservasi", "target": "#reservasi"})
-    for proposal in proposals or []:
-        item = proposal.get("item") if isinstance(proposal, dict) else None
-        if proposal.get("status") == "proposal" and isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("name"), str) and isinstance(item.get("quantity"), int):
-            add({"id": item['id'], "type": "order", "label": f"Tambah {item['name']} ke pesanan", "itemId": item["id"], "quantity": item["quantity"]})
+    for candidate in [*(existing or []), *(proposals or [])]:
+        if not isinstance(candidate, dict):
+            continue
+        item = candidate.get("item") if isinstance(candidate.get("item"), dict) else candidate
+        if candidate.get("status") not in (None, "proposal") and "item" in candidate:
+            continue
+        item_id = item.get("itemId", item.get("id"))
+        item_name = item.get("itemName", item.get("name"))
+        quantity = item.get("quantity")
+        unit_price = item.get("unitPrice", item.get("price"))
+        if isinstance(item_id, str) and isinstance(item_name, str) and 1 <= len(item_name) <= 200 and type(quantity) is int and 1 <= quantity <= 20 and type(unit_price) is int and unit_price >= 0:
+            add({"id": item_id, "type": "order", "label": f"Tambah {item_name} ke pesanan", "itemId": item_id, "itemName": item_name, "unitPrice": unit_price, "quantity": quantity})
     order_request = re.search(r"\b(?:pesan|pesen|memesan|pesankan|order|siapkan|susun|tambahkan|tambah|ambil|ambilkan)\b", text)
     reservation_request = re.search(r"\b(?:reservasi|booking|meja)\b", text)
     if any(card.get("type") == "menu" for card in cards) or any(word in text for word in ("menu", "harga", "makanan", "minuman")) or (order_request and not reservation_request):
@@ -59,7 +67,7 @@ async def run_gateway(request: GatewayRequest, *, model_settings=None, model_tra
             model_transport=model_transport, api_transport=api_transport, history=request.history)
     except Exception:
         result = {"status": "unavailable", "message": "Asisten belum tersedia. Silakan gunakan halaman restoran atau coba lagi nanti.", "cards": [], "attempted_requests": 0, "diagnostics": []}
-    result["actions"] = build_actions(request.message, result["cards"], result["status"], result.get("proposals"))
+    result["actions"] = build_actions(request.message, result["cards"], result["status"], result.get("proposals"), result.get("actions"))
     return result
 
 

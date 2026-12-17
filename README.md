@@ -13,13 +13,13 @@ Workspace lokal untuk website restoran, API bisnis, dan service assistant. Halam
 
 ```sh
 rtk proxy npx --yes pnpm@12.15.0 install --frozen-lockfile
-rtk proxy uv sync --project apps/assistant --locked --python 3.12
+rtk proxy uv sync --project agno-v2 --locked --python 3.12
 rtk proxy npx --yes pnpm@12.15.0 build
 rtk proxy npx --yes pnpm@12.15.0 typecheck
 rtk proxy npx --yes pnpm@12.15.0 test
-rtk proxy uv run --project apps/assistant --locked python -m unittest discover -s apps/assistant -p "test_*.py"
-rtk proxy uv run --project apps/assistant --locked python scripts/smoke_local.py
-rtk proxy uv run --project apps/assistant --locked python scripts/smoke_restaurant_tool.py
+rtk proxy uv run --project agno-v2 --locked python -m unittest discover -s agno-v2 -p "test_*.py"
+rtk proxy uv run --project agno-v2 --locked python scripts/smoke_local.py
+rtk proxy uv run --project agno-v2 --locked python scripts/smoke_restaurant_tool.py
 ```
 
 Isi konfigurasi database privat sebelum build API karena Prisma config memvalidasi DATABASE_URL. Build API menghasilkan Prisma Client dan output TypeScript. Build API sebelum menjalankan unit test Node karena test memuat output kompilasi. Belum tersedia lint command atau UI test suite. Lockfile JavaScript dan Python harus disimpan bersama perubahan dependensi.

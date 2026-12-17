@@ -2,8 +2,8 @@
 import json
 import threading
 import httpx
-from execution_gateway import RequestBudget, BudgetExceeded
-from error_metadata import safe_error_metadata
+from .execution_gateway import RequestBudget, BudgetExceeded
+from .error_metadata import safe_error_metadata
 
 
 class RotatingOpenRouterTransport(httpx.AsyncBaseTransport):

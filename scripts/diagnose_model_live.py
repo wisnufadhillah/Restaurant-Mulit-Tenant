@@ -5,17 +5,17 @@ import logging
 from pathlib import Path
 import sys
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'apps/assistant'))
+sys.path.insert(0, str(ROOT / 'agno-v2'))
 import httpx
-from private_config import load_model_settings
-from model_transport import BudgetTransport
-from execution_gateway import RequestBudget
+from app.core.private_config import load_model_settings
+from app.core.model_transport import BudgetTransport
+from app.core.execution_gateway import RequestBudget
 
 MODEL = 'google/gemma-4-26b-a4b-it:free'
 
 async def main():
     logging.disable(logging.CRITICAL)
-    settings = load_model_settings((ROOT / 'apps/assistant/.env').resolve(), {})
+    settings = load_model_settings((ROOT / 'agno-v2/.env').resolve(), {})
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
         catalogue = await client.get('https://openrouter.ai/api/v1/models')
         catalogue.raise_for_status()

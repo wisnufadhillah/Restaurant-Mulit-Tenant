@@ -6,9 +6,9 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'apps/assistant'))
+sys.path.insert(0, str(ROOT / 'agno-v2'))
 import httpx
-from private_config import load_model_settings
+from app.core.private_config import load_model_settings
 
 
 def summarize(data):
@@ -24,7 +24,7 @@ def summarize(data):
 
 async def main():
     logging.disable(logging.CRITICAL)
-    settings = load_model_settings((ROOT / 'apps/assistant/.env').resolve(), {})
+    settings = load_model_settings((ROOT / 'agno-v2/.env').resolve(), {})
     async with httpx.AsyncClient(timeout=15, trust_env=False, follow_redirects=False) as client:
         response = await client.get('https://openrouter.ai/api/v1/key', headers={'Authorization': 'Bearer ' + settings.api_key})
         if response.status_code != 200:

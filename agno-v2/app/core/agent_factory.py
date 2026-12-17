@@ -5,7 +5,7 @@ from collections.abc import Mapping
 
 from agno.agent import Agent
 from agno.models.openrouter import OpenRouter
-from restaurant_tool import make_restaurant_tool
+from .restaurant_tool import make_restaurant_tool
 
 
 @dataclass(frozen=True)

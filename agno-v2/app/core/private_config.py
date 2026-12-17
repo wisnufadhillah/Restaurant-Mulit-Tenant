@@ -2,7 +2,7 @@
 from collections.abc import Mapping
 from pathlib import Path
 from dotenv import dotenv_values
-from agent_factory import ModelSettings
+from .agent_factory import ModelSettings
 
 
 def load_model_settings(path: Path, environment: Mapping[str, str]) -> ModelSettings:

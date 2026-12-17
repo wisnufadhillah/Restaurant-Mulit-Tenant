@@ -7,15 +7,15 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from agno.agent import Agent
 from agno.models.openrouter import OpenRouter
-from agent_factory import ModelSettings
-from execution_gateway import execute_offline
-from model_transport import BudgetTransport, RotatingOpenRouterTransport
-from restaurant_schema import AvailabilityResponse, RestaurantResponse
-from knowledge_response import validated_knowledge, NO_KNOWLEDGE, knowledge_question, KNOWLEDGE_GUIDANCE
+from .agent_factory import ModelSettings
+from .execution_gateway import execute_offline
+from .model_transport import BudgetTransport, RotatingOpenRouterTransport
+from .restaurant_schema import AvailabilityResponse, RestaurantResponse
+from .knowledge_response import validated_knowledge, NO_KNOWLEDGE, knowledge_question, KNOWLEDGE_GUIDANCE
 from urllib.parse import urlencode
-from conversation_style import greeting_reply
-from grounded_reply import grounded_reply, source_reply
-from opening_hours_reply import hours_question, today_hours_reply, asks_reservation
+from .conversation_style import greeting_reply
+from .grounded_reply import grounded_reply, source_reply
+from .opening_hours_reply import hours_question, today_hours_reply, asks_reservation
 
 WIB = timezone(timedelta(hours=7))
 WEEKDAYS = ('senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu')

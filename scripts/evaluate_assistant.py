@@ -9,12 +9,12 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "apps/assistant"))
+sys.path.insert(0, str(ROOT / "agno-v2"))
 
 import httpx
-from agent_factory import ModelSettings
-from conversation_runner import run_conversation
-from private_config import load_model_settings
+from app.core.agent_factory import ModelSettings
+from app.core.conversation_runner import run_conversation
+from app.core.private_config import load_model_settings
 
 FIXTURE_RESTAURANT = {
     "data": {
@@ -181,7 +181,7 @@ async def main():
     parser.add_argument("--limit", type=int, default=30)
     args = parser.parse_args()
 
-    data = json.loads((ROOT / "apps/assistant/evaluation_scenarios.json").read_text(encoding="utf-8"))
+    data = json.loads((ROOT / "agno-v2/app/core/evaluation_scenarios.json").read_text(encoding="utf-8"))
     scenarios = data["scenarios"][: args.limit]
     headers = {"x-internal-service-token": "eval-service", "x-internal-context": "eval-context", "x-session-id": "eval-session"}
 
@@ -189,7 +189,7 @@ async def main():
         settings = ModelSettings("example/offline-deterministic:free", ("example/offline-deterministic:free",), "synthetic-eval-key")
         provider = "offline_mock"
     else:
-        settings = load_model_settings((ROOT / "apps/assistant/.env").resolve(), {})
+        settings = load_model_settings((ROOT / "agno-v2/.env").resolve(), {})
         provider = "openrouter"
 
     results = []

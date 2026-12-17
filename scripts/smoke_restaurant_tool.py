@@ -6,8 +6,8 @@ import time
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'apps' / 'assistant'))
-from restaurant_tool import make_restaurant_tool
+sys.path.insert(0, str(ROOT / 'agno-v2'))
+from app.core.restaurant_tool import make_restaurant_tool
 
 
 def main():

@@ -9,11 +9,11 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'apps/assistant'))
+sys.path.insert(0, str(ROOT / 'agno-v2'))
 import httpx
-from agent_factory import ModelSettings
-from private_config import load_model_settings
-from async_runner import _run_with_transports
+from app.core.agent_factory import ModelSettings
+from app.core.private_config import load_model_settings
+from app.core.async_runner import _run_with_transports
 
 MODEL = 'nvidia/nemotron-3.5-lightning:free'
 
@@ -56,7 +56,7 @@ async def main():
             report['tool_calls'] += 1
             return httpx.Response(200, json={'data': {'slug': 'demo-padang', 'name': 'Restoran Padang Demo', 'outlets': []}, 'retrieved_at': datetime.now(timezone.utc).isoformat(), 'source': 'restaurant_api'})
         return await _run_with_transports('Apa nama restoran ini? Gunakan tool informasi restoran untuk memastikan.', ModelSettings(MODEL, (MODEL,), private.api_key), 'demo-padang', httpx.AsyncHTTPTransport(retries=0), httpx.MockTransport(fixture), request_limit=2, timeout_seconds=30, diagnostics=report['request_diagnostics'])
-    report = await preview(lambda: load_model_settings((ROOT / 'apps/assistant/.env').resolve(), {}), catalogue, run_model)
+    report = await preview(lambda: load_model_settings((ROOT / 'agno-v2/.env').resolve(), {}), catalogue, run_model)
     report['checked_at'] = datetime.now(timezone.utc).isoformat()
     report['source'] = 'synthetic fixture; not website chat'
     # Print safe report before saving so a filesystem failure cannot hide a result.

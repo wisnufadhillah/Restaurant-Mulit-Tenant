@@ -1,7 +1,7 @@
 """Bounded checks for conversational responses; not a semantic entailment proof."""
 import json
 import re
-from conversation_style import plain_text_reply
+from .conversation_style import plain_text_reply
 
 # Domain claims needing explicit evidence even if another tool returned unrelated data.
 CLAIMS = {

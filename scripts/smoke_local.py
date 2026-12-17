@@ -36,4 +36,4 @@ def check(command, url, expected):
 
 if __name__ == "__main__":
     check(["node", "apps/api/dist/main.js"], "http://127.0.0.1:3001/api/v1/health", {"status": "ok", "service": "restaurant-api"})
-    check([sys.executable, "apps/assistant/health.py"], "http://127.0.0.1:8000/health", {"status": "ok", "service": "restaurant-assistant", "model_enabled": False})
+    check(["uv", "run", "--project", "agno-v2", "--locked", "uvicorn", "app.main:app", "--app-dir", "agno-v2", "--host", "127.0.0.1", "--port", "8010", "--no-access-log"], "http://127.0.0.1:8010/health", {"status": "ok", "service": "agno-v2"})

@@ -1,10 +1,10 @@
 """Run the full Agno pipeline with injected mock model and catalogue transports."""
 import httpx
-from agent_factory import ModelSettings, create_restaurant_agent
-from execution_gateway import execute_offline, BudgetExceeded
-from model_transport import BudgetTransport
-from restaurant_schema import RestaurantResponse
-from restaurant_tool import ToolUnavailable
+from .agent_factory import ModelSettings, create_restaurant_agent
+from .execution_gateway import execute_offline, BudgetExceeded
+from .model_transport import BudgetTransport
+from .restaurant_schema import RestaurantResponse
+from .restaurant_tool import ToolUnavailable
 
 
 async def run_simulated(message: str, settings: ModelSettings, tenant_slug: str, model_transport: httpx.MockTransport, catalogue_transport: httpx.MockTransport, *, timeout_seconds: float = 30, request_limit: int = 3):
@@ -16,7 +16,7 @@ async def run_simulated(message: str, settings: ModelSettings, tenant_slug: str,
 async def _run_with_transports(message, settings, tenant_slug, model_transport, catalogue_transport, *, timeout_seconds=30, request_limit=3, diagnostics=None):
     # Trusted internal caller supplies transports; never accept them from HTTP input.
     # Reuse factory context validation before constructing a request path.
-    from restaurant_tool import make_restaurant_tool
+    from .restaurant_tool import make_restaurant_tool
     make_restaurant_tool('http://127.0.0.1:3001', tenant_slug)
 
     async def runner(prompt, budget):

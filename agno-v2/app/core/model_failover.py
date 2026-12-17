@@ -3,7 +3,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from execution_gateway import ExecutionResult
+from .execution_gateway import ExecutionResult
 
 
 @dataclass(frozen=True)

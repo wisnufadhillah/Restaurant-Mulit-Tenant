@@ -1,6 +1,6 @@
 # AI Restaurant Chatbot V2 — Agno
 
-Service chatbot berbasis Python, FastAPI, dan Agno. Gateway memakai ulang bounded conversation core di `apps/assistant`; folder tersebut tetap dibutuhkan saat packaging. HTTP server lama tetap tersedia untuk rollback, bukan runtime kedua yang dijalankan bersama.
+Service chatbot canonical berbasis Python, FastAPI, dan Agno. Core percakapan, prompt, tool, dan guardrail berada di `app/core`; gateway production berada di `app/main.py`.
 
 Gateway production memakai internal API yang sudah terikat tenant dan sesi:
 

@@ -119,6 +119,21 @@ export default function ReservationSection() {
       setReceipt(current); setAttempt(null); setUncertain(false); sessionStorage.removeItem("reservation_attempt"); setMessage("Status terbaru dimuat.");
     });
   }
+  async function resetLocalAttempt() {
+    if (!window.confirm("Pastikan tidak ada reservasi yang berhasil tersimpan sebelum melanjutkan. Tindakan ini hanya membersihkan percobaan di browser dan tidak membatalkan reservasi di server. Lanjutkan?")) return;
+    await run(async () => {
+      await request("logout").catch(() => undefined);
+      sessionStorage.removeItem("reservation_attempt");
+      sessionStorage.removeItem("reservation_lookup");
+      setReceipt(null);
+      setAttempt(null);
+      setSummary(null);
+      setUncertain(false);
+      setCancelConfirm(false);
+      managementReady.current = false;
+      setMessage("Percobaan lokal dibersihkan. Silakan isi form reservasi baru.");
+    });
+  }
   async function settle() {
     await run(async () => {
       const key = attempt?.key ?? sessionStorage.getItem("reservation_attempt");
@@ -139,7 +154,7 @@ export default function ReservationSection() {
       setAttempt(null); setSummary(null); setUncertain(false); setCancelConfirm(false);
     });
   }
-  const recovery = uncertain ? <div><p>Selesaikan percobaan untuk memastikan hasil. Jika belum tersimpan, seluruh ringkasan yang belum dikonfirmasi pada sesi browser ini, termasuk tab lain, tidak berlaku lagi. Booking tersimpan tidak dibatalkan.</p><button disabled={busy} onClick={settle}>Selesaikan percobaan</button></div> : null;
+  const recovery = uncertain ? <div><p>Selesaikan percobaan untuk memastikan hasil. Jika belum tersimpan, seluruh ringkasan yang belum dikonfirmasi pada sesi browser ini, termasuk tab lain, tidak berlaku lagi. Booking tersimpan tidak dibatalkan.</p><button disabled={busy} onClick={settle}>Selesaikan percobaan</button><button disabled={busy} onClick={resetLocalAttempt}>Mulai ulang form di perangkat ini</button></div> : null;
   return <section className="senja-section senja-reservation" id="reservasi" aria-labelledby="reservation-heading">
     <div><p className="senja-eyebrow">SISIHKAN WAKTUNYA</p><h2 id="reservation-heading">Meja untuk cerita berikutnya.</h2><p className="senja-note">Tanpa akun · Durasi 90 menit · Pesan minimal 60 menit sebelumnya, maksimal 30 hari ke depan.</p><p>Kontak hanya dikirim melalui form privat, bukan chatbot. Simpan akses pada browser ini; kode referensi bukan bukti akses.</p></div>
     <div className="senja-service-state">

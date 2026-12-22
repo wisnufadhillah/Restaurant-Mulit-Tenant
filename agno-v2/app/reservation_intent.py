@@ -35,12 +35,15 @@ def parse_reservation_intent(message: str, *, today: date | None = None) -> dict
         visit_date = today + timedelta(days=2)
     else:
         return None
-    clock = re.search(r'\b(?:jam|pukul)\s*(\d{1,2})(?:[:.]([0-5]\d))?\s*(pagi|siang|sore|malam|am|pm)?\b', text)
+    clocks = list(re.finditer(r'\b(?:jam|pukul)\s*(\d{1,2})(?:[:.]([0-5]\d))?\s*(pagi|siang|sore|malam|am|pm)?\b', text))
+    standalone_clocks = list(re.finditer(r'\b([01]?\d|2[0-3])[:.]([0-5]\d)(?![.:]\d)', text))
+    clock_matches = [*clocks, *standalone_clocks]
     party = re.search(r'\b(\d{1,2})\s*(?:orang|tamu|pax)\b', text)
-    if not clock or not party:
+    if not clock_matches or not party:
         return None
+    clock = max(clock_matches, key=lambda match: match.start())
     hour, minute = int(clock.group(1)), int(clock.group(2) or '00')
-    period = clock.group(3)
+    period = clock.group(3) if len(clock.groups()) >= 3 else None
     if period in ('am', 'pm'):
         if hour < 1 or hour > 12:
             return None

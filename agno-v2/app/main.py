@@ -13,17 +13,18 @@ for _logger_name in ("agno", "agno.tools", "agno.tools.function"):
     logging.getLogger(_logger_name).disabled = True
 
 
-def build_actions(message: str, cards: list[dict], status: str, proposals: list[dict] | None = None, existing: list[dict] | None = None) -> list[dict[str, object]]:
+def build_actions(message: str, cards: list[dict], status: str, proposals: list[dict] | None = None, existing: list[dict] | None = None, reservation_context: str | None = None) -> list[dict[str, object]]:
     """Build allowlisted UI actions from validated core actions, proposals and cards."""
     text = message.casefold()
+    reservation_text = (reservation_context or message).casefold()
     actions: list[dict[str, object]] = []
 
     def add(action: dict[str, object]) -> None:
         if action["id"] not in {item["id"] for item in actions} and len(actions) < 3:
             actions.append(action)
 
-    if any(word in text for word in ("reservasi", "booking", "pesan meja", "meja")):
-        details = parse_reservation_intent(message)
+    if any(word in reservation_text for word in ("reservasi", "booking", "pesan meja", "meja")):
+        details = parse_reservation_intent(reservation_context or message)
         availability = next((card.get("data") for card in cards if card.get("type") == "availability"), None)
         if details and (not isinstance(availability, dict) or availability.get("available") is not False):
             add({"id": "reservation-details", "type": "reservation", "label": "Lanjutkan reservasi", "target": "#reservasi", **details})
@@ -67,7 +68,9 @@ async def run_gateway(request: GatewayRequest, *, model_settings=None, model_tra
             model_transport=model_transport, api_transport=api_transport, history=request.history)
     except Exception:
         result = {"status": "unavailable", "message": "Asisten belum tersedia. Silakan gunakan halaman restoran atau coba lagi nanti.", "cards": [], "attempted_requests": 0, "diagnostics": []}
-    result["actions"] = build_actions(request.message, result["cards"], result["status"], result.get("proposals"), result.get("actions"))
+    user_history = [item.get("content", "") for item in request.history if isinstance(item, dict) and item.get("role") == "user" and isinstance(item.get("content"), str)]
+    reservation_context = "\n".join([*user_history, request.message])
+    result["actions"] = build_actions(request.message, result["cards"], result["status"], result.get("proposals"), result.get("actions"), reservation_context)
     return result
 
 

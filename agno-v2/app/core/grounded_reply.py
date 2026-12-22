@@ -13,6 +13,18 @@ CLAIMS = {
     'promo': r'\b(?:promo|diskon)\b',
 }
 
+def general_reply(output):
+    """Allow short conversational replies that make no restaurant fact claims."""
+    if not isinstance(output, str) or not output.strip() or len(output) > 8000:
+        raise ValueError('Invalid assistant reply')
+    if not re.search(r'[.!?…][\"\u201d\u2019]*$', output.strip()):
+        raise ValueError('Incomplete assistant reply')
+    unsupported = r'\b(?:menu|harga|rupiah|tersedia|habis|buka|tutup|jam|alamat|lokasi|cabang|meja|reservasi|booking|parkir|halal|promo|delivery|diantar|faq|kebijakan)\b|Rp\s*[\d.,]+|\b(?:19|20)\d{2}\b'
+    if re.search(unsupported, output, re.IGNORECASE):
+        raise ValueError('Conversational reply contains restaurant claims')
+    return plain_text_reply(output)
+
+
 def grounded_reply(output, cards):
     if not isinstance(output, str) or not output.strip() or len(output) > 8000:
         raise ValueError('Invalid assistant reply')

@@ -40,9 +40,10 @@ export class ApiErrorFilter implements ExceptionFilter {
       ? String(response.getHeader("X-Request-Id"))
       : randomUUID();
     const path = request?.path ?? request?.url?.split("?")[0] ?? "unknown";
-    if (status >= 500) this.logger.error(JSON.stringify({ event: "api.request.error", request_id: requestId, method: request?.method ?? "unknown", path, status }));
-    else if (status >= 400) this.logger.warn(JSON.stringify({ event: "api.request.rejected", request_id: requestId, method: request?.method ?? "unknown", path, status, code: logCode }));
-    const alert = this.alerts.observe(status, path, requestId);
+    const expectedReceiptProbe = status === 403 && /^\/api\/v1\/public\/tenants\/[a-z0-9]+(?:-[a-z0-9]+)*\/reservations\/receipt$/.test(path);
+    if (!expectedReceiptProbe && status >= 500) this.logger.error(JSON.stringify({ event: "api.request.error", request_id: requestId, method: request?.method ?? "unknown", path, status }));
+    else if (!expectedReceiptProbe && status >= 400) this.logger.warn(JSON.stringify({ event: "api.request.rejected", request_id: requestId, method: request?.method ?? "unknown", path, status, code: logCode }));
+    const alert = expectedReceiptProbe ? undefined : this.alerts.observe(status, path, requestId);
     if (alert) this.logger.error(JSON.stringify(alert));
     if (exception instanceof PaymentsDisabledException) response.setHeader("Cache-Control", "no-store");
     if (exception instanceof ReservationRateLimitException) {

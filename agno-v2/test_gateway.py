@@ -51,6 +51,50 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['attempted_requests'], 1)
         self.assertEqual(result['cards'], [])
 
+    async def test_general_conversation_can_answer_without_forcing_faq(self):
+        result = await run_gateway(self.request('Boleh bantu saya?'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(lambda _: completion({'role': 'assistant', 'content': 'Tentu, saya bantu. Mau mencari informasi apa?'})))
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['message'], 'Tentu, saya bantu. Mau mencari informasi apa?')
+        self.assertEqual(result['cards'], [])
+        self.assertEqual(result['attempted_requests'], 1)
+
+    async def test_unknown_restaurant_fact_does_not_use_unscoped_model_reply(self):
+        result = await run_gateway(self.request('Ada Wi-Fi gratis?'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(lambda _: completion({'role': 'assistant', 'content': 'Restoran kami punya Wi-Fi gratis.'})),
+            api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'data': [], 'source': 'restaurant_knowledge'})))
+        self.assertEqual(result['status'], 'ok')
+        self.assertNotIn('Wi-Fi gratis', result['message'])
+        self.assertIn('belum menemukan informasi yang cukup', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_vague_reservation_request_gets_natural_clarification(self):
+        result = await run_gateway(self.request('Bisa booking?'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(lambda _: completion({'role': 'assistant', 'content': 'Bisa.'})))
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['message'], 'Tentu, saya bisa bantu cek meja. Sebutkan tanggal, jam, dan jumlah tamu yang diinginkan.')
+
+    async def test_follow_up_reservation_details_open_prefilled_form(self):
+        action = build_actions(
+            'Jam 19 untuk 4 orang.', [], 'ok',
+            reservation_context='23 desember 2026 saya mau reservasi tempat. Jam 19 untuk 4 orang.',
+        )[0]
+        self.assertEqual(action['type'], 'reservation')
+        self.assertEqual(action['date'], '2026-12-23')
+        self.assertEqual(action['time'], '19:00')
+        self.assertEqual(action['partySize'], 4)
+        corrected = build_actions(
+            'jam 2 siang', [], 'ok',
+            reservation_context='23 desember 2026 saya mau reservasi tempat jam 2 untuk 2 orang. jam 2 siang',
+        )[0]
+        self.assertEqual(corrected['time'], '14:00')
+        self.assertEqual(corrected['partySize'], 2)
+        standalone = build_actions(
+            '14.00', [], 'ok',
+            reservation_context='Besok reservasi meja untuk 2 orang. 14.00',
+        )[0]
+        self.assertEqual(standalone['time'], '14:00')
+
     async def test_http_contract_auth_invalid_payload_and_production_routes(self):
         from app.config import settings
         from dataclasses import replace
@@ -87,6 +131,58 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['attempted_requests'], 2)
         self.assertEqual(result['actions'][0]['target'], '#menu')
 
+    async def test_spicy_recommendation_uses_menu_description_without_model(self):
+        def forbidden(_):
+            self.fail('Recommendation should use the live menu directly')
+        menu = {'data': [
+            {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Ayam pop', 'description': 'Ayam lembut disajikan dengan sambal merah terpisah.', 'price': 30000, 'isAvailable': True},
+            {'id': '22222222-2222-4222-8222-222222222222', 'name': 'Dendeng balado', 'description': 'Irisan daging sapi dengan sambal cabai merah.', 'price': 38000, 'isAvailable': True},
+            {'id': '33333333-3333-4333-8333-333333333333', 'name': 'Telur balado', 'description': 'Telur dengan sambal cabai merah.', 'price': 12000, 'isAvailable': True},
+        ], 'source': 'restaurant_api'}
+        result = await run_gateway(self.request('Rekomendasi menu masakan Padang yang pedas dong'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=menu)))
+        self.assertIn('Dendeng balado', result['message'])
+        self.assertIn('Telur balado', result['message'])
+        self.assertNotIn('Yang paling mendekati rasa', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_savory_recommendation_uses_santan_and_spice_description(self):
+        def forbidden(_):
+            self.fail('Recommendation should use the live menu directly')
+        menu = {'data': [
+            {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Rendang sapi', 'description': 'Daging sapi dengan santan dan rempah pekat.', 'price': 35000, 'isAvailable': True},
+            {'id': '22222222-2222-4222-8222-222222222222', 'name': 'Es jeruk', 'description': 'Perasan jeruk segar.', 'price': 15000, 'isAvailable': True},
+        ], 'source': 'restaurant_api'}
+        result = await run_gateway(self.request('Kalau yang gurih apa menu masakan Padang?'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=menu)))
+        self.assertIn('Rendang sapi', result['message'])
+        self.assertIn('santan', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_menu_lookup_answers_from_catalogue(self):
+        def forbidden(_):
+            self.fail('Menu lookup should use the live menu directly')
+        menu = {'data': [
+            {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Dendeng balado', 'description': 'Daging dengan sambal cabai.', 'price': 38000, 'isAvailable': True},
+        ], 'source': 'restaurant_api'}
+        result = await run_gateway(self.request('Kalau tunjang ada tidak?'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=menu)))
+        self.assertIn('tunjang belum tercantum', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_combined_taste_recommendation_respects_both_preferences(self):
+        def forbidden(_):
+            self.fail('Combined recommendation should use the live menu directly')
+        menu = {'data': [
+            {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Rendang sapi', 'description': 'Daging sapi dengan santan dan rempah pekat.', 'price': 35000, 'isAvailable': True},
+            {'id': '22222222-2222-4222-8222-222222222222', 'name': 'Dendeng balado', 'description': 'Daging dengan sambal cabai merah.', 'price': 38000, 'isAvailable': True},
+        ], 'source': 'restaurant_api'}
+        result = await run_gateway(self.request('Rekomendasi yang tidak pedas dan gurih dong'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=menu)))
+        self.assertIn('Rendang sapi', result['message'])
+        self.assertNotIn('Dendeng balado', result['message'])
+        self.assertEqual(result['attempted_requests'], 0)
+
     async def test_explicit_order_returns_customer_confirmation_action(self):
         from app.main import run_gateway
         def forbidden(_):
@@ -110,7 +206,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         result = await run_gateway(self.request('Boleh membawa kue?'), model_settings=SETTINGS,
             model_transport=httpx.MockTransport(forbidden),
             api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'data': [], 'source': 'restaurant_knowledge'})))
-        self.assertIn('belum memiliki sumber FAQ', result['message'])
+        self.assertIn('belum menemukan informasi yang cukup', result['message'])
         self.assertEqual(result['attempted_requests'], 0)
 
     async def test_provider_failure_reports_real_attempt(self):

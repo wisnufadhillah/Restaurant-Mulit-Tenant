@@ -5,10 +5,18 @@ import re
 KNOWLEDGE_GUIDANCE = 'Berikut cuplikan sumber FAQ yang cocok. Periksa judul dan revision pada kartu sumber; informasi yang tidak tercantum belum dapat dipastikan.'
 
 def knowledge_question(message):
-    """Conservative policy/channel intents that require published restaurant evidence."""
-    return bool(re.search(r'\b(?:faq|kebijakan|parkir|halal|alergen|alergi|kue|hewan|dekorasi|fasilitas|kursi roda|makanan dari luar|barang tertinggal|akun|kode referensi|ringkasan|konfirmasi terputus|respons terputus|akses privat|pemulihan|google\s+maps?|gofood|shopee\s*food|shopeefood|delivery|diantar|termasuk\s+nasi)\b', message, flags=re.IGNORECASE))
+    """Detect questions that need published policy or channel evidence."""
+    return bool(re.search(r'\b(?:faq|kebijakan|parkir|halal|alergen|alergi|kue|hewan|anjing|kucing|hewan\s+peliharaan|dekorasi|fasilitas|wifi|wi-fi|toilet|kursi roda|makanan dari luar|barang tertinggal|akun|kode referensi|ringkasan|konfirmasi terputus|respons terputus|akses privat|pemulihan|kartu kredit|kartu debit|qris|pembayaran|rokok|smoking|mushola|google\s+maps?|gofood|shopee\s*food|shopeefood|delivery|diantar|termasuk\s+nasi)\b', message, flags=re.IGNORECASE))
 
-NO_KNOWLEDGE = 'Saya belum memiliki sumber FAQ yang sesuai untuk memastikan jawabannya. Silakan tanyakan informasi lain atau gunakan halaman restoran.'
+
+def general_conversation_question(message):
+    """Allow model inference for small talk without opening a factual domain path."""
+    if re.search(r'\b(?:menu|harga|restoran|rumah makan|makanan|minuman|jam|buka|alamat|lokasi|cabang|meja|reservasi|booking|parkir|halal|promo|delivery|kebijakan|fasilitas)\b', message, re.IGNORECASE):
+        return False
+    return bool(re.search(r'\b(?:halo|hai|hi|apa kabar|siapa kamu|kamu siapa|bisa bantu|boleh bantu|tolong bantu|terima kasih|makasih|ingin ngobrol|mau ngobrol)\b', message, re.IGNORECASE))
+
+
+NO_KNOWLEDGE = 'Saya belum menemukan informasi yang cukup untuk memastikan hal itu. Saya bisa bantu soal menu, jam buka, lokasi, atau ketersediaan meja.'
 
 def validated_knowledge(data):
     if not isinstance(data, dict) or set(data) != {'data', 'source'} or data['source'] != 'restaurant_knowledge' or not isinstance(data['data'], list) or len(data['data']) > 3:

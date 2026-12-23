@@ -74,6 +74,13 @@ function startMenuFixture() {
       response.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'no-store' }); return response.end(bytes);
     }
     if (path === root && request.method === 'GET') return reply(200, { data: items });
+    if (path.startsWith(root) && request.method === 'DELETE') {
+      if (role !== 'owner') return reply(403, { message: 'Owner required' });
+      const itemId = path.slice(root.length + 1);
+      const index = items.findIndex(item => item.id === itemId);
+      if (index < 0) return reply(404, {});
+      items.splice(index, 1); return reply(200, { ok: true });
+    }
     if (path.startsWith(root) && ['POST', 'PATCH'].includes(request.method)) {
       const availability = path.endsWith('/availability');
       if (role !== 'owner' && !availability) return reply(403, { message: 'Owner required' });

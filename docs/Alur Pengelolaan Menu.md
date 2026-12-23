@@ -31,11 +31,12 @@ sequenceDiagram
 | Lihat daftar internal termasuk nonaktif | Ya | Ya | Tidak |
 | Tambah/edit nama, deskripsi, harga | Ya | Tidak | Tidak |
 | Aktif/nonaktifkan menu | Ya | Tidak | Tidak |
+| Hapus menu permanen | Ya | Tidak | Tidak |
 | Pilih, ganti atau lepaskan foto | Ya | Tidak | Tidak |
 | Tandai tersedia/habis | Ya | Ya | Tidak |
 | Lihat menu aktif dan harga | Ya | Ya | Ya |
 
-Nonaktif berbeda dari habis: nonaktif disembunyikan dari katalog publik; habis masih tampil dengan label Habis. Penonaktifan menggantikan penghapusan permanen pada alur ini. Data lama dipertahankan; tidak ada penghapusan berantai.
+Nonaktif berbeda dari habis: nonaktif disembunyikan dari katalog publik; habis masih tampil dengan label Habis. Owner juga dapat menghapus menu secara permanen setelah konfirmasi. Penghapusan hanya menghapus record menu dan auditnya; file upload yang sudah tersimpan tidak dihapus otomatis.
 
 ## Jalur permintaan
 
@@ -51,6 +52,7 @@ Base API: http://127.0.0.1:3001/api/v1
 | GET | /staff/tenants/:slug/menu/images/:key | Foto tenant sesi, termasuk menu tersembunyi |
 | GET | /public/tenants/:slug/menu/images/:key | Foto tenant aktif yang masih dirujuk menu aktif |
 | PATCH | /staff/tenants/:slug/menu/:id | Pemilik mengirim seluruh field menu |
+| DELETE | /staff/tenants/:slug/menu/:id | Pemilik menghapus menu secara permanen |
 | PATCH | /staff/tenants/:slug/menu/:id/availability | Pemilik/staff mengirim isAvailable saja |
 
 Body tambah/edit: name, description, price, isActive, isAvailable, serta `imageKey` opsional. Nilai `imageKey` harus berupa nama aset statis yang diizinkan atau key unggahan milik tenant sesi. Backend memeriksa record kepemilikan; trigger database mencegah key unggahan lintas tenant. URL bebas dan path lain ditolak. Field tidak dikirim berarti foto lama dipertahankan, sedangkan `null` melepaskan foto. Nama 1–120 karakter, deskripsi maksimal 1000 karakter, harga integer 0–100.000.000 Rupiah, status boolean. Field tambahan seperti tenantId/role ditolak. Update menu tenant lain memberi 404 tanpa mengubah data. Slug tenant lain dengan sesi yang tidak cocok memberi 401. Origin mutasi harus cocok konfigurasi terpercaya.
@@ -61,12 +63,13 @@ Route browser /staff/menu hanya meneruskan endpoint menu ke API tetap. Cookie me
 
 Jalankan BE dan FE seperti panduan lokal, lalu buka http://127.0.0.1:3000/login. Akun demo sudah tersedia; password dibaca privat dari file lokal, tidak disalin ke dokumentasi. Pada dashboard:
 
-1. Owner melihat menu, form tambah dan tombol edit.
+1. Owner melihat menu, form tambah, tombol edit dan tombol hapus.
 2. Isi nama, deskripsi, harga; pilih visibilitas dan ketersediaan. Unggah JPEG/PNG/WebP maksimal 4 MB (4.000.000 byte) dan periksa preview lokal, atau pilih aset statis/tanpa foto.
 3. Tekan Simpan menu; sukses baru tampil setelah respons API.
-4. Muat ulang beranda: menu aktif tampil dengan harga dari DB.
-5. Staff hanya melihat aksi Tandai habis/Tandai tersedia, tanpa form harga.
-6. Owner nonaktifkan menu; beranda tidak menampilkannya.
+4. Untuk menghapus, tekan Hapus menu dan setujui konfirmasi permanen; daftar dimuat ulang setelah API sukses.
+5. Muat ulang beranda: menu aktif tampil dengan harga dari DB.
+6. Staff hanya melihat aksi Tandai habis/Tandai tersedia, tanpa form harga.
+7. Owner nonaktifkan menu; beranda tidak menampilkannya.
 
 Seed menu memakai ID sintetis stabil untuk dua tenant. Retry tidak menimpa perubahan pemilik. Foto dibaca dari referensi `imageKey` pada menu, bukan dari nama hidangan. Mengganti nama tidak mengubah foto. Menu tanpa referensi valid memakai placeholder. Sembilan aset statis tetap didukung. Unggahan berjalan saat Simpan menu: sesi owner dan Origin diverifikasi sebelum pembacaan byte di BFF maupun API. Backend mendekode raster maksimal 16 juta piksel, menolak animasi/SVG, mengubah orientasi dan ukuran maksimal 1600×1600, lalu menyimpan WebP tanpa metadata maksimal 1 MiB dengan nama acak.
 

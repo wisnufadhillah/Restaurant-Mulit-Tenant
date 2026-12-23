@@ -100,6 +100,13 @@
 .sela-menu-no-photo { display: grid; place-items: center; width: 88px; min-height: 64px; border: 1px solid var(--senja-line); border-radius: 4px; color: var(--senja-muted); font-size: 11px; }
 .sela-menu-dialog { width: min(680px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid var(--senja-line); border-radius: 10px; background: var(--senja-paper); color: var(--senja-ink); overflow-y: auto; overscroll-behavior: contain; }
 .sela-menu-dialog::backdrop { background: rgb(20 40 30 / .45); }
+.sela-delete-dialog { width: min(460px, calc(100% - 32px)); margin: auto; padding: 24px; border: 1px solid var(--senja-line); border-radius: 10px; background: var(--senja-paper); color: var(--senja-ink); }
+.sela-delete-dialog::backdrop { background: rgb(20 40 30 / .55); }
+.sela-delete-dialog h3 { margin: 0 0 12px; font-size: 18px; line-height: 1.4; }
+.sela-delete-dialog p { margin: 0 0 24px; max-width: 48ch; }
+.sela-delete-dialog .senja-hero-actions { justify-content: end; }
+.sela-danger-button { background: #8f2f2f; border-color: #8f2f2f; color: #fffdf7; }
+.sela-danger-button:hover:not(:disabled) { background: #6f2020; border-color: #6f2020; }
 .sela-admin .sela-menu-dialog .sela-menu-editor { max-width: none; margin: 0; border: 0; border-radius: 0; padding: 24px; }
 .sela-menu-dialog [role="status"]:empty { display: none; }
 .sela-menu-dialog [role="status"]:not(:empty) { padding: 12px; background: var(--senja-footer); }

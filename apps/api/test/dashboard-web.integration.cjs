@@ -38,6 +38,9 @@ test('dashboard web proxies persist owner changes and reject staff configuration
     const created = await req('/staff/menu', 'POST', menu); assert.equal(created.status, 201); const item = (await created.json()).data;
     assert.equal((await req(`/staff/menu?id=${item.id}`, 'PATCH', { ...menu, price: 36000 })).status, 200);
     assert.equal((await req(`/staff/menu?id=${item.id}&availability=true`, 'PATCH', { isAvailable: false }, 'staff')).status, 200);
+    assert.equal((await req(`/staff/menu?id=${item.id}`, 'DELETE', undefined, 'staff')).status, 403);
+    assert.equal((await req(`/staff/menu?id=${item.id}`, 'DELETE')).status, 200);
+    assert.equal((await req(`/staff/menu?id=${item.id}`, 'DELETE')).status, 404);
     const publicMenu = await fetch(`http://127.0.0.1:3001/api/v1/public/tenants/${slug}/menu`).then(r => r.json());
     assert.equal(publicMenu.data[0].price, 36000); assert.equal(publicMenu.data[0].isAvailable, false);
     const table = { name: 'M01', capacity: 4, isActive: true };
@@ -56,7 +59,7 @@ test('dashboard web proxies persist owner changes and reject staff configuration
     assert.equal((await req('/staff/special-hours?date=2026-11-02', 'DELETE', undefined, 'staff')).status, 403);
     assert.equal((await req('/staff/special-hours?date=2026-11-02', 'DELETE')).status, 200);
     const audits = await db.operationalAudit.findMany({ where: { tenantId: tenant.id }, select: { staffId: true, action: true } });
-    assert.deepEqual(audits.map(row => row.action).sort(), ['menu.created', 'menu.updated', 'menu.availability_changed', 'table.created', 'weekly_hours.saved', 'profile.updated', 'special_hours.saved', 'special_hours.removed'].sort());
+    assert.deepEqual(audits.map(row => row.action).sort(), ['menu.created', 'menu.updated', 'menu.deleted', 'menu.availability_changed', 'table.created', 'weekly_hours.saved', 'profile.updated', 'special_hours.saved', 'special_hours.removed'].sort());
     for (const audit of audits) assert.equal(audit.staffId, audit.action === 'menu.availability_changed' ? actors.staff : actors.owner);
     for (const path of ['/staff/menu', '/staff/tables', '/staff/hours', '/staff/profile']) assert.equal((await req(path)).status, 200);
     const currentProfile = await fetch(`http://127.0.0.1:3001/api/v1/public/tenants/${slug}/restaurant`).then(r => r.json());

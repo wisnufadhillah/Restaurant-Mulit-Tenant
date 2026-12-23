@@ -17,6 +17,14 @@ def general_conversation_question(message):
 
 
 NO_KNOWLEDGE = 'Saya belum menemukan informasi yang cukup untuk memastikan hal itu. Saya bisa bantu soal menu, jam buka, lokasi, atau ketersediaan meja.'
+FACILITY_NO_KNOWLEDGE = 'Saya belum menemukan informasi yang cukup: fasilitas restoran belum dipublikasikan, jadi saya tidak mau menebak. Silakan cek halaman restoran atau tanyakan lagi setelah informasinya tersedia.'
+
+
+def no_knowledge_reply(message: str) -> str:
+    """Explain missing facility evidence without inventing restaurant facts."""
+    if re.search(r'\b(?:fasilitas|parkir|parking|wifi|wi-fi|toilet|kursi\s+roda|mushola|musholla)\b', message, flags=re.IGNORECASE):
+        return FACILITY_NO_KNOWLEDGE
+    return NO_KNOWLEDGE
 
 def validated_knowledge(data):
     if not isinstance(data, dict) or set(data) != {'data', 'source'} or data['source'] != 'restaurant_knowledge' or not isinstance(data['data'], list) or len(data['data']) > 3:

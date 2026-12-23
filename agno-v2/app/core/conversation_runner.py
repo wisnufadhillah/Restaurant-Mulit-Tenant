@@ -11,7 +11,7 @@ from .agent_factory import ModelSettings
 from .execution_gateway import execute_offline
 from .model_transport import BudgetTransport, RotatingOpenRouterTransport
 from .restaurant_schema import AvailabilityResponse, RestaurantResponse
-from .knowledge_response import validated_knowledge, NO_KNOWLEDGE, knowledge_question, general_conversation_question, KNOWLEDGE_GUIDANCE
+from .knowledge_response import validated_knowledge, no_knowledge_reply, knowledge_question, general_conversation_question, KNOWLEDGE_GUIDANCE
 from urllib.parse import urlencode
 from .conversation_style import greeting_reply
 from .grounded_reply import general_reply, grounded_reply, source_reply
@@ -636,11 +636,11 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                 prefetched = None
                 if knowledge_question(prompt):
                     if len(prompt) > 500:
-                        return NO_KNOWLEDGE
+                        return no_knowledge_reply(prompt)
                     prefetched = await read('knowledge', prompt)
                     mixed_operational = re.search(r'\b(?:menu|harga|jam|alamat|lokasi)\b', prompt, flags=re.IGNORECASE) and not re.search(r'\btermasuk\s+nasi\b', prompt, flags=re.IGNORECASE)
                     if not prefetched['data'] and not mixed_operational:
-                        return NO_KNOWLEDGE
+                        return no_knowledge_reply(prompt)
                 if hours_question(prompt):
                     profile = await read('restaurant')
                     cards.clear()
@@ -715,7 +715,7 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     if failed or transport.failed or transport.budget_exhausted:
                         raise RuntimeError('Dependency unavailable')
                     if knowledge_reads and not any(knowledge_reads) and not any(card['type'] in ('menu', 'restaurant') for card in cards):
-                        return NO_KNOWLEDGE
+                        return no_knowledge_reply(prompt)
                     if asks_reservation(prompt) and not cards:
                         return 'Tentu, saya bisa bantu cek meja. Sebutkan tanggal, jam, dan jumlah tamu yang diinginkan.'
                     if not cards and general_conversation_question(prompt):
@@ -724,7 +724,7 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                         except ValueError:
                             return 'Tentu, saya siap membantu.'
                     if not cards:
-                        return NO_KNOWLEDGE
+                        return no_knowledge_reply(prompt)
                     try:
                         if menu_prefetched and (not isinstance(output.content, str) or not any(item['name'].casefold() in output.content.casefold() for item in menu_prefetched['data'])):
                             return source_reply(cards)

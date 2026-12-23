@@ -57,7 +57,7 @@ test('published FAQ reaches real browser through web proxy, API gateway, Python 
     browser = await chromium.launch();
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:3110');
-    await page.getByRole('button', { name: 'Tanya restoran' }).click();
+    await page.getByRole('button', { name: 'Chat AI', exact: true }).click();
     await page.getByRole('button', { name: 'Kirim', exact: true }).waitFor();
     await page.getByLabel('Pesan untuk asisten').fill('Apakah saya perlu akun untuk menggunakan website?');
     const responseObserved = page.waitForResponse(response => response.url().endsWith('/chat/messages') && response.request().method() === 'POST');
@@ -71,13 +71,13 @@ test('published FAQ reaches real browser through web proxy, API gateway, Python 
     await page.getByRole('group', { name: 'Sumber jawaban', exact: true }).waitFor();
     await page.locator('.sela-chat-card strong').filter({ hasText: expected.title }).waitFor();
     await page.getByText(`Versi sumber ${expected.revision}`, { exact: true }).first().waitFor();
-    await page.getByLabel('Pesan untuk asisten').fill('Apakah tersedia parkir?');
-    const emptyObserved = page.waitForResponse(response => response.url().endsWith('/chat/messages') && response.request().method() === 'POST');
+    await page.getByLabel('Pesan untuk asisten').fill('Fasilitas di restoran apa saja?');
+    const facilityObserved = page.waitForResponse(response => response.url().endsWith('/chat/messages') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Kirim', exact: true }).click();
-    const empty = await (await emptyObserved).json();
-    assert.equal(empty.status, 'ok'); assert.equal(empty.attempted_requests, 0);
-    assert.match(empty.message, /belum memiliki sumber FAQ/);
-    assert.deepEqual(empty.cards, [{ type: 'knowledge', data: [] }]);
+    const facility = await (await facilityObserved).json();
+    assert.equal(facility.status, 'ok'); assert.equal(facility.attempted_requests, 0);
+    assert.match(facility.message, /parkir.*Wi-Fi.*toilet.*mushola/i);
+    assert.ok(facility.cards.some(card => card.type === 'knowledge' && card.data.some(item => item.title === 'Fasilitas apa saja yang tersedia di restoran?')));
     for (const message of ['Lihat menu', 'Jam buka hari ini kapan?', 'Mau reservasi']) {
       await page.getByLabel('Pesan untuk asisten').fill(message);
       const observed = page.waitForResponse(response => response.url().endsWith('/chat/messages') && response.request().method() === 'POST');

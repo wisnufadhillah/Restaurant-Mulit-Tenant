@@ -209,6 +209,17 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('belum menemukan informasi yang cukup', result['message'])
         self.assertEqual(result['attempted_requests'], 0)
 
+    async def test_facility_question_explains_missing_published_evidence(self):
+        def forbidden(_):
+            self.fail('Facility gap must not invoke model or invent facts')
+        result = await run_gateway(self.request('Fasilitas di restoran apa saja?'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(forbidden),
+            api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'data': [], 'source': 'restaurant_knowledge'})))
+        self.assertEqual(result['status'], 'ok')
+        self.assertIn('fasilitas restoran belum dipublikasikan', result['message'])
+        self.assertNotIn('parkir', result['message'].casefold())
+        self.assertEqual(result['attempted_requests'], 0)
+
     async def test_provider_failure_reports_real_attempt(self):
         for status, category in [(429, 'rate_limited'), (402, 'credit_or_quota'), (503, 'upstream_error')]:
             result = await run_gateway(self.request(), model_settings=SETTINGS,

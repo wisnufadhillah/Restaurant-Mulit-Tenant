@@ -27,6 +27,8 @@ import { ChatSessionsService } from "./restaurant/chat-sessions.service";
 import { ChatSessionController } from "./restaurant/chat-session.controller";
 import { ChatMessageController, ConversationTransport } from "./restaurant/chat-message.controller";
 import { InternalToolsController } from "./restaurant/internal-tools.controller";
+import { KnowledgeController } from "./restaurant/knowledge.controller";
+import { KnowledgeRepository } from "./restaurant/knowledge.repository";
 import { AvailabilityController } from "./restaurant/availability.controller";
 import { AvailabilityService } from "./restaurant/availability.service";
 import { AvailabilityRepository } from "./restaurant/availability.repository";
@@ -37,5 +39,5 @@ import { OrdersController } from "./restaurant/orders.controller";
 import { StaffOrdersController } from "./restaurant/staff-orders.controller";
 import { StaffOrdersService } from "./restaurant/staff-orders.service";
 
-@Module({ controllers: [StaffOrdersController, OrdersController, StaffReservationsController, ReservationController, AvailabilityController, HealthController, RestaurantController, StaffController, MenuController, TableController, HoursController, ProfileController, SpecialHoursController, ChatSessionController, ChatMessageController, InternalToolsController], providers: [StaffOrdersService, StaffReservationsService, ReservationService, ReservationRepository, AvailabilityService, AvailabilityRepository, ChatSessionsService, ConversationTransport, RestaurantService, StaffService, StaffRepository, MenuService, TableService, HoursService, ProfileService, SpecialHoursService] })
+@Module({ controllers: [StaffOrdersController, OrdersController, StaffReservationsController, ReservationController, AvailabilityController, HealthController, RestaurantController, StaffController, MenuController, TableController, HoursController, ProfileController, SpecialHoursController, ChatSessionController, ChatMessageController, InternalToolsController, KnowledgeController], providers: [StaffOrdersService, StaffReservationsService, ReservationService, ReservationRepository, AvailabilityService, AvailabilityRepository, ChatSessionsService, ConversationTransport, RestaurantService, StaffService, StaffRepository, MenuService, TableService, HoursService, ProfileService, SpecialHoursService, KnowledgeRepository] })
 export class AppModule {}

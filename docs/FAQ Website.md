@@ -2,7 +2,7 @@
 
 ## Status dan penggunaan
 
-Lima jawaban bantuan penggunaan website berikut telah disetujui dan dipublikasikan pada database lokal untuk tenant demo-padang sebagai revision 1. Publikasi tidak berlaku bagi tenant lain dan bukan deployment publik. Jawaban tidak menetapkan kebijakan restoran yang belum diketahui. Perubahan teks berikutnya memerlukan revision dan persetujuan baru.
+Enam jawaban bantuan website dan informasi restoran berikut telah disetujui untuk tenant demo-padang sebagai revision 1. Lima panduan website sudah dipublikasikan sebelumnya; entri fasilitas ditambahkan melalui publisher yang idempotent. Publikasi tidak berlaku bagi tenant lain dan bukan deployment publik. Perubahan teks berikutnya memerlukan revision dan persetujuan baru.
 
 ## Kandidat pertanyaan dan jawaban
 
@@ -26,6 +26,10 @@ Tidak. Kode referensi adalah penanda booking, bukan credential. Gunakan akses pr
 
 Jika website masih menyediakan pemulihan percobaan tersebut, gunakan alur itu dengan key dan detail yang sama. Jangan mengirim form baru, membuat booking pengganti atau mengganti detail ketika hasil belum pasti. Pemulihan tidak dijamin setelah state tab hilang atau saat berpindah perangkat. Ketersediaan yang berubah bukan bukti bahwa percobaan sebelumnya gagal.
 
+### Fasilitas apa saja yang tersedia di restoran?
+
+Fasilitas yang tersedia di restoran ini adalah parkir, Wi-Fi, toilet, dan mushola. Informasi ini berlaku untuk outlet restoran pada tenant ini.
+
 ## Dasar klaim dan tinjauan isi
 
 | Kandidat | Dasar teknis yang perlu diperiksa saat publikasi | Status persetujuan isi |
@@ -35,6 +39,7 @@ Jika website masih menyediakan pemulihan percobaan tersebut, gunakan alur itu de
 | Ringkasan belum menahan meja | Perhitungan availability held=false dan validasi ulang transaksi create | Published lokal, revision 1 |
 | Referensi bukan credential | Pemeriksaan creator/management session pada API; referensi tampilan hanya pencocokan saat cancel | Published lokal, revision 1 |
 | Respons terputus | Replay key/payload sama pada repository serta state pemulihan UI | Published lokal, revision 1 |
+| Fasilitas restoran | Informasi fasilitas diberikan dan disetujui Owner untuk outlet tenant demo-padang | Published lokal, revision 1 |
 
 Dasar teknis ini tidak membuktikan kebijakan fasilitas restoran. Saat publikasi, developer perlu mencocokkan setiap jawaban dengan perilaku aplikasi terkini dan mencatat persetujuan isi; jangan menyalin nama file internal atau metadata approval ke cuplikan customer.
 
@@ -45,7 +50,7 @@ Harga, menu tersedia/habis, jam buka/hari khusus, kapasitas, slot meja, cutoff d
 ## Pertanyaan yang menunggu fakta dari pemilik
 
 - Apakah boleh membawa kue atau makanan dari luar?
-- Apakah tersedia parkir, akses kursi roda, ruang privat atau fasilitas keluarga?
+- Apakah tersedia akses kursi roda, ruang privat atau fasilitas keluarga?
 - Apakah ada sertifikasi halal, batas diet atau informasi alergen yang sudah diverifikasi?
 - Apa kebijakan hewan peliharaan, dekorasi, acara atau barang tertinggal?
 
@@ -53,4 +58,4 @@ Tidak ada jawaban positif/negatif untuk pertanyaan ini sampai pemilik menyediaka
 
 ## Publikasi
 
-Developer menyiapkan draft per tenant, memeriksa sumber dan privasi, lalu meminta persetujuan isi. Hanya revision yang dipublikasikan dan ditunjuk sebagai revision aktif boleh dipakai retrieval. Penggantian revision dan unpublish perlu mengubah snapshot retrieval secara konsisten. Lima jawaban di atas telah dimasukkan melalui transaksi publikasi lokal. Tidak ada jawaban fasilitas atau kebijakan restoran lain yang ikut diterbitkan.
+Developer menyiapkan draft per tenant, memeriksa sumber dan privasi, lalu meminta persetujuan isi. Hanya revision yang dipublikasikan dan ditunjuk sebagai revision aktif boleh dipakai retrieval. Penggantian revision dan unpublish perlu mengubah snapshot retrieval secara konsisten. Enam jawaban di atas telah dimasukkan melalui transaksi publikasi lokal. Tidak ada kebijakan restoran lain yang ikut diterbitkan.

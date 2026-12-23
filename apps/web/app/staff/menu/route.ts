@@ -14,12 +14,12 @@ async function forward(request: Request) {
     const url = new URL(request.url), id = url.searchParams.get("id"), availability = url.searchParams.get("availability") === "true";
     if (id && !/^[a-f0-9-]{36}$/i.test(id)) return NextResponse.json({ message: "Menu tidak valid." }, { status: 400, headers });
     let body: string | undefined;
-    if (request.method !== "GET") {
+    if (!["GET", "DELETE"].includes(request.method)) {
       if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return NextResponse.json({ message: "Gunakan data JSON." }, { status: 400, headers });
       body = await request.text();
       if (Buffer.byteLength(body) > 8192) return NextResponse.json({ message: "Data terlalu panjang." }, { status: 400, headers });
     }
-    const response = await fetch(`${API_ORIGIN}/api/v1/staff/tenants/${slug}/menu${id ? `/${id}${availability ? "/availability" : ""}` : ""}`, { method: request.method, headers: { cookie: `restaurant_staff=${token}`, ...(body ? { "content-type": "application/json", origin: request.headers.get("origin")! } : {}) }, body, cache: "no-store", signal: AbortSignal.timeout(5000), redirect: "error" });
+    const response = await fetch(`${API_ORIGIN}/api/v1/staff/tenants/${slug}/menu${id ? `/${id}${availability ? "/availability" : ""}` : ""}`, { method: request.method, headers: { cookie: `restaurant_staff=${token}`, ...(request.method !== "GET" ? { origin: request.headers.get("origin")! } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body, cache: "no-store", signal: AbortSignal.timeout(5000), redirect: "error" });
     if (!response.ok) return NextResponse.json({ code: "MENU_UPSTREAM_REJECTED", upstreamStatus: response.status, message: response.status === 403 ? "Aksi ini memerlukan akses pemilik." : response.status === 401 ? "Sesi berakhir. Masuk kembali." : response.status === 400 ? "Periksa nama, harga dan panjang deskripsi menu." : response.status === 404 ? "Menu tidak ditemukan. Muat ulang daftar." : "Layanan menu belum tersedia. Coba lagi." }, { status: [400, 401, 403, 404].includes(response.status) ? response.status : 503, headers });
     return NextResponse.json(await response.json(), { status: response.status, headers });
   } catch (error) {
@@ -30,3 +30,4 @@ async function forward(request: Request) {
 export const GET = forward;
 export const POST = forward;
 export const PATCH = forward;
+export const DELETE = forward;

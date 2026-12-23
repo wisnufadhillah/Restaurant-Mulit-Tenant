@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res } from "@nestjs/common";
 import { StaffController, StaffRequest, StaffResponse, cookieToken } from "../auth/staff.controller";
 import { StaffService } from "../auth/staff.service";
 import { MenuService } from "./menu.service";
@@ -42,6 +42,10 @@ export class MenuController {
   @Post("staff/tenants/:slug/menu")
   async create(@Param("slug") slug: string, @Body() body: unknown, @Req() request: StaffRequest, @Res({ passthrough: true }) response: StaffResponse) {
     const actor = await this.actor(slug, request, response, true, true); return this.menu.create(actor.tenantId, body, actor.id);
+  }
+  @Delete("staff/tenants/:slug/menu/:id")
+  async remove(@Param("slug") slug: string, @Param("id") id: string, @Req() request: StaffRequest, @Res({ passthrough: true }) response: StaffResponse) {
+    const actor = await this.actor(slug, request, response, true, true); return this.menu.remove(actor.tenantId, id, actor.id);
   }
   @Patch("staff/tenants/:slug/menu/:id")
   async update(@Param("slug") slug: string, @Param("id") id: string, @Body() body: unknown, @Req() request: StaffRequest, @Res({ passthrough: true }) response: StaffResponse) {

@@ -29,6 +29,7 @@ test('menu HTTP saves owner photos, preserves omitted metadata and restricts sta
     create: async ({ data }) => { writes++; row = { id, ...data }; return row; },
     findMany: async ({ where }) => { assert.equal(where.tenantId, 'tenant-a'); return [row]; },
     updateMany: async ({ where, data }) => { assert.equal(where.tenantId, 'tenant-a'); if (where.id !== id) return { count: 0 }; writes++; Object.assign(row, data); return { count: 1 }; },
+    deleteMany: async ({ where }) => { assert.equal(where.tenantId, 'tenant-a'); if (where.id !== id || !row) return { count: 0 }; row = null; writes++; return { count: 1 }; },
   }, menuUpload: {
     count: async () => uploads.size,
     create: async ({ data }) => { uploads.set(data.key, data); return data; },
@@ -87,5 +88,10 @@ test('menu HTTP saves owner photos, preserves omitted metadata and restricts sta
     const record = uploads.get(uploadedKey); record.tenantId = 'tenant-b';
     assert.equal((await send('PATCH', `/${id}`, { ...body, imageKey: uploadedKey })).status, 400);
     assert.equal((await fetch(`${root}/images/${uploadedKey}`, { headers: { cookie: `restaurant_staff=${token}` } })).status, 404);
+    session.staff.role = 'staff';
+    assert.equal((await send('DELETE', `/${id}`)).status, 403);
+    session.staff.role = 'owner';
+    assert.equal((await send('DELETE', `/${id}`)).status, 200);
+    assert.equal((await send('DELETE', `/${id}`)).status, 404);
   } finally { await app.close(); await rm(storageRoot, { recursive: true, force: true }); }
 });

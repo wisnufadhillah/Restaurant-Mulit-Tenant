@@ -59,6 +59,20 @@ export class MenuService implements OnModuleDestroy {
     }); }
     catch (error) { if (error instanceof BadRequestException) throw error; throw new ServiceUnavailableException(); }
   }
+  async remove(tenantId: string, id: string, staffId: string) {
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) throw new NotFoundException();
+    try {
+      return await this.db.$transaction(async tx => {
+        const result = await tx.menuItem.deleteMany({ where: { tenantId, id } });
+        if (!result.count) throw new NotFoundException();
+        await tx.operationalAudit.create({ data: { tenantId, staffId, action: "menu.deleted" } });
+        return { ok: true };
+      });
+    } catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      throw new ServiceUnavailableException();
+    }
+  }
   async update(tenantId: string, id: string, input: unknown, availabilityOnly: boolean, staffId?: string) {
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) throw new NotFoundException();
     const data = menuInput(input, availabilityOnly);

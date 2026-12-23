@@ -62,6 +62,23 @@ test('owner uploads file, previews, saves, reloads and clears photo with static 
   await expect(preview).toHaveAttribute('src', /^\/staff\/menu\/images\?key=upload-/);
 });
 
+test('owner can permanently delete a menu item after confirmation', async ({ page }) => {
+  await page.goto('/dashboard?tab=menu');
+  const target = page.getByRole('button', { name: 'Hapus menu Renamed dish', exact: true });
+  await expect(target).toBeVisible();
+  await target.click();
+  await expect(page.getByRole('dialog', { name: 'Hapus menu secara permanen?', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Batal', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Hapus menu secara permanen?', exact: true })).toHaveCount(0);
+  await expect(target).toBeVisible();
+  await target.click();
+  await expect(page.getByRole('dialog', { name: 'Hapus menu secara permanen?', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Hapus permanen', exact: true }).click();
+  await expect(page.getByText('Menu dihapus permanen.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hapus menu Renamed dish', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit Renamed dish', exact: true })).toHaveCount(0);
+});
+
 test('staff sees availability only, legacy category tab opens menu and audit remains honest', async ({ page, request }) => {
   await request.post('http://127.0.0.1:3311/fixture/staff');
   await page.goto('/dashboard?tab=categories');
@@ -69,6 +86,7 @@ test('staff sees availability only, legacy category tab opens menu and audit rem
   await expect(page.getByRole('link', { name: /Kategori menu/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Tambah menu baru' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Edit / })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Hapus menu / })).toHaveCount(0);
   await expect(page.getByLabel('Unggah foto menu', { exact: true })).toHaveCount(0);
   const saved = page.waitForResponse(response => response.url().includes('availability=true'));
   await page.getByRole('button', { name: 'Tandai habis: Renamed dish', exact: true }).click();

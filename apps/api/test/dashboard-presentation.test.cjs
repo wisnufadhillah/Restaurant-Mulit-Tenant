@@ -44,6 +44,9 @@ test('dashboard navigation keeps existing managers and connects read only audit'
   for (const label of ['Ikhtisar', 'Reservasi', 'Lokasi restoran', 'Menu masakan', 'Audit aktivitas']) assert.ok(html.includes(label));
   assert.ok(!html.includes('Kategori menu'));
   assert.ok(html.includes('href="#staff-content"'));
+  assert.ok((await render('knowledge')).includes('data-manager="KnowledgeManager"'));
+  assert.ok((await render('knowledge')).includes('FAQ chatbot'));
+  await assert.rejects(dashboard(async () => ({ username: 'Synthetic staff', slug: 'synthetic-restaurant', role: 'staff' }))('knowledge'), /redirect:\/dashboard/);
 });
 
 test('dashboard preserves unauthenticated redirect and dependency failure state', async () => {

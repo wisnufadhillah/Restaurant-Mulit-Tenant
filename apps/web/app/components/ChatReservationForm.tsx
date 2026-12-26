@@ -42,7 +42,7 @@ function normalizePhone(value: string) {
   return phone;
 }
 
-export default function ChatReservationForm({ action, onClose }: { action: ChatReservationAction; onClose: () => void }) {
+export default function ChatReservationForm({ action, onClose, tenantSlug }: { action: ChatReservationAction; onClose: () => void; tenantSlug: string }) {
   const [details, setDetails] = useState<Details>({ date: action.date, time: action.time, partySize: action.partySize, guestName: "", guestPhone: "" });
   const [summary, setSummary] = useState<Summary | null>(null);
   const [nonce, setNonce] = useState("");
@@ -71,7 +71,7 @@ export default function ChatReservationForm({ action, onClose }: { action: ChatR
     setBusy(true); setError("");
     try {
       sessionStorage.setItem("reservation_attempt", key);
-      const response = await fetch("/chat/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: `Customer mengonfirmasi reservasi ${details.date} pukul ${details.time} untuk ${details.partySize} tamu.`, reservationContext: { ...details, guestPhone: normalizePhone(details.guestPhone), idempotencyKey: key, nonce } }), cache: "no-store", signal: AbortSignal.timeout(30000) });
+      const response = await fetch(`/chat/messages?tenantSlug=${encodeURIComponent(tenantSlug)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: `Customer mengonfirmasi reservasi ${details.date} pukul ${details.time} untuk ${details.partySize} tamu.`, reservationContext: { ...details, guestPhone: normalizePhone(details.guestPhone), idempotencyKey: key, nonce } }), cache: "no-store", signal: AbortSignal.timeout(30000) });
       const result = await response.json().catch(() => null) as { message?: string; reservation?: Receipt; idempotencyKey?: string } | null;
       if (!response.ok || !result?.reservation || result.idempotencyKey !== key) throw Object.assign(new Error(result?.message || "Booking belum dapat dipastikan. Periksa status atau gunakan form reservasi."), { status: response.status });
       const saved = result.reservation;

@@ -88,8 +88,10 @@ def menu_lookup_question(message):
 
 def menu_lookup_reply(message, items):
     query = re.sub(r'[^\w\s]', ' ', message.casefold())
-    query = re.sub(r'\b(?:apakah|ada|tersedia|punya|menyediakan|menjual|jual|kalau|tidak|apa|menu|masakan|padang|lauk|hidangan|yang|ini|itu)\b', ' ', query)
+    query = re.sub(r'\b(?:apakah|ada|tersedia|punya|menyediakan|menjual|jual|kalau|tidak|apa|saja|menu|masakan|padang|lauk|hidangan|yang|ini|itu)\b', ' ', query)
     query = re.sub(r'\s+', ' ', query).strip()
+    if not query:
+        return source_reply([{'type': 'menu', 'data': items}])
     if query:
         matches = [item for item in items if query in item['name'].casefold() or item['name'].casefold() in query]
         if matches:
@@ -633,14 +635,20 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     profile = await get_restaurant_info()
                     cards.clear()
                     return profile['data']['name'] + '.'
+                if re.search(r'\b(?:alamat|lokasi|google\s+maps?)\b', prompt, re.IGNORECASE):
+                    await get_restaurant_info()
+                    return source_reply(cards)
                 prefetched = None
-                if knowledge_question(prompt):
+                faq_variant = re.search(r'\bbarang\s+yang\s+tertinggal\b|\bnasi\s+(?:sudah\s+)?termasuk\b|\btermasuk\s+nasi\b', prompt, re.IGNORECASE)
+                if knowledge_question(prompt) or faq_variant:
                     if len(prompt) > 500:
                         return no_knowledge_reply(prompt)
                     prefetched = await read('knowledge', prompt)
-                    mixed_operational = re.search(r'\b(?:menu|harga|jam|alamat|lokasi)\b', prompt, flags=re.IGNORECASE) and not re.search(r'\btermasuk\s+nasi\b', prompt, flags=re.IGNORECASE)
+                    mixed_operational = re.search(r'\b(?:menu|harga|jam|alamat|lokasi)\b', prompt, flags=re.IGNORECASE) and not re.search(r'\b(?:termasuk\s+nasi|nasi\s+(?:sudah\s+)?termasuk)\b', prompt, flags=re.IGNORECASE)
                     if not prefetched['data'] and not mixed_operational:
                         return no_knowledge_reply(prompt)
+                    if prefetched['data'] and not mixed_operational:
+                        return source_reply(cards)
                 if hours_question(prompt):
                     profile = await read('restaurant')
                     cards.clear()

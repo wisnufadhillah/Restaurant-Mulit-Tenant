@@ -207,3 +207,22 @@
   .sela-admin-sidebar :focus-visible { outline-color: var(--senja-paper); }
 }
 @media (max-width: 30rem) { .sela-admin-main { padding-inline: 16px; } .sela-admin-topline { padding-inline: 16px; } .sela-admin-quick-actions > div { grid-template-columns: 1fr; } .sela-admin-notice { flex-direction: column; } .sela-admin-surface > header { align-items: start; flex-direction: column; } .sela-menu-toolbar > .senja-field { flex: 1 1 100%; } .sela-admin .sela-menu-editor { padding: 18px; } }
+.sela-knowledge-manager { display: grid; gap: 20px; }
+.sela-knowledge-manager .sela-admin-surface { padding-bottom: 18px; }
+.sela-knowledge-intro .senja-note { margin: 0 18px 12px; }
+.sela-knowledge-editor { display: grid; gap: 18px; padding: 0 18px 20px; }
+.sela-knowledge-editor > header { margin-inline: -18px; }
+.sela-knowledge-editor .senja-field { display: grid; gap: 8px; }
+.sela-knowledge-editor input,.sela-knowledge-editor textarea,.sela-knowledge-editor select,.sela-knowledge-revision input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #858d7d; border-radius: 4px; background: #fffdf7; color: inherit; font: 16px/1.5 Arial,Helvetica,sans-serif; }
+.sela-knowledge-editor textarea { min-height: 120px; resize: vertical; }
+.sela-knowledge-editor label span { color: var(--senja-muted); font-weight: 400; }
+.sela-knowledge-editor h3,.sela-knowledge-revision h3 { margin: 0; font-size: 16px; }
+.sela-knowledge-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.sela-knowledge-revision { padding: 18px; border-top: 1px solid var(--senja-line); }
+.sela-knowledge-revision > div:first-child p { margin: 6px 0; color: var(--senja-muted); }
+.sela-knowledge-revision ul { padding-inline-start: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sela-knowledge-revision li { margin-block: 10px; }
+.sela-knowledge-revision .senja-field { display: grid; gap: 6px; min-width: min(100%, 320px); }
+.sela-knowledge-pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 16px; }
+.sela-knowledge-table { min-width: 780px; }
+.sela-knowledge-manager button:disabled { opacity: .55; cursor: not-allowed; }

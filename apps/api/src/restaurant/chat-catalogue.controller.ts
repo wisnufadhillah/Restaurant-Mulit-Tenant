@@ -12,7 +12,7 @@ export class ChatCatalogueController {
   @Get(":resource")
   async read(@Param("resource") resource: string, @Req() request: StaffRequest, @Res({ passthrough: true }) response: StaffResponse) {
     response.setHeader("Cache-Control", "no-store");
-    const session = await this.sessions.read(chatCookie(request), "demo-padang");
+    const token = chatCookie(request), owner = await this.sessions.readForOrders(token), session = await this.sessions.read(token, owner.slug);
     if (resource === "restaurant") return this.restaurant.info(session.slug);
     if (resource === "menu") return this.menu.publicList(session.slug);
     if (resource === "hours") return this.hours.publicList(session.slug);

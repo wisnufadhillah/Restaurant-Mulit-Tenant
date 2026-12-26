@@ -21,6 +21,8 @@ try {
   if (mode === 'serve') {
     const origin = new URL(process.env.STAFF_ORIGIN);
     if (origin.protocol !== 'https:' || origin.origin !== process.env.STAFF_ORIGIN || origin.username || origin.password || process.env.API_ALLOWED_ORIGINS !== origin.origin) throw new Error('Invalid staff origin');
+    const assistant = new URL(process.env.ASSISTANT_ORIGIN);
+    if (assistant.protocol !== 'https:' || assistant.origin !== process.env.ASSISTANT_ORIGIN || assistant.username || assistant.password || assistant.search || assistant.hash || process.env.NODE_EXTRA_CA_CERTS !== '/run/secrets/assistant_tls_ca') throw new Error('Invalid assistant origin');
     for (const name of ['ASSISTANT_GATEWAY_TOKEN', 'INTERNAL_TOOL_SERVICE_TOKEN', 'INTERNAL_CONTEXT_SECRET']) process.env[name] = secret(name, 32);
     const payments = process.env.PAYMENTS_ENABLED;
     if (payments !== undefined && payments !== 'true' && payments !== 'false') throw new Error('Invalid payments flag');

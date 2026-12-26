@@ -13,8 +13,8 @@ async function reachable(control: Locator) {
 test('reservation action and private form stay usable on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.route('**/reservation/*', route => route.fulfill({ status: 403, contentType: 'application/json', body: '{}' }));
-  await page.route('**/chat/session', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/session**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     message: 'Slot tersedia untuk 4 orang.',
     actions: [{ id: 'reservation', type: 'reservation', target: '#reservasi', label: 'Lanjutkan reservasi', date: '2026-12-04', time: '13:30', partySize: 4 }],
   }) }));
@@ -44,8 +44,8 @@ test('reservation action and private form stay usable on a narrow viewport', asy
 
 test('mobile fallback and chat controls remain reachable after two assistant failures', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.route('**/chat/session', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/session**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     status: 'unavailable', message: 'Asisten belum tersedia. Silakan gunakan halaman restoran.', cards: [], actions: [],
   }) }));
   await page.goto('/');

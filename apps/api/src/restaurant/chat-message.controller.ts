@@ -33,9 +33,12 @@ export class ConversationTransport {
   async send(body: unknown) {
     const token = process.env.ASSISTANT_GATEWAY_TOKEN;
     if (!token || token.length < 32) throw new ServiceUnavailableException();
-    const origin = process.env.ASSISTANT_ORIGIN ?? "http://127.0.0.1:8010";
-    const url = new URL(origin);
-    if (url.origin !== origin || url.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(url.hostname) || url.username || url.password) throw new ServiceUnavailableException();
+    const origin = process.env.ASSISTANT_ORIGIN ?? (process.env.NODE_ENV === "production" ? "" : "http://127.0.0.1:8010");
+    if (!origin) throw new ServiceUnavailableException();
+    let url: URL;
+    try { url = new URL(origin); } catch { throw new ServiceUnavailableException(); }
+    const localHttp = url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname) && process.env.NODE_ENV !== "production";
+    if (url.origin !== origin || (!localHttp && (url.protocol !== "https:" || process.env.NODE_ENV !== "production")) || url.username || url.password || url.search || url.hash) throw new ServiceUnavailableException();
     const response = await fetch(`${origin}/turn`, { method: "POST", headers: { "content-type": "application/json", "x-assistant-service-token": token }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000), redirect: "error" });
     if (!response.ok) throw new ServiceUnavailableException();
     const text = await response.text();
@@ -78,7 +81,7 @@ export class ChatMessageController {
       if (typeof creatorToken !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(creatorToken)) throw new BadRequestException();
       reservationContext = { ...value, guestPhone: phone, creatorToken };
     }
-    const token = chatCookie(request), session = await this.sessions.read(token, "demo-padang");
+    const token = chatCookie(request), owner = await this.sessions.readForOrders(token), session = await this.sessions.read(token, owner.slug);
     const now = Date.now();
     for (const [id, entry] of this.turns) if (!entry.busy && entry.until <= now) this.turns.delete(id);
     const entry = this.turns.get(session.id) ?? { count: 0, until: now + 60000, busy: false };

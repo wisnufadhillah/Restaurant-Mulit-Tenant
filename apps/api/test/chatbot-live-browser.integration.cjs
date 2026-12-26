@@ -70,7 +70,7 @@ test('approved browser live smoke through real internal APIs and local database'
     await page.goto('http://127.0.0.1:3110'); await page.getByRole('button',{name:'Tanya restoran',exact:true}).click();
     for (const [name,message] of [['menu','Harga rendang?'],['faq','Apakah saya perlu akun untuk menggunakan website?'],['reservation','Mau reservasi']]) {
       await page.getByLabel('Pesan untuk asisten').fill(message);
-      const observed = page.waitForResponse(r => r.url().endsWith('/chat/messages') && r.request().method()==='POST');
+      const observed = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/chat/messages') && r.request().method()==='POST');
       await page.getByRole('button',{name:'Kirim',exact:true}).click();
       const result = await (await observed).json();
       report.attempted_requests += result.attempted_requests || 0;
@@ -81,7 +81,7 @@ test('approved browser live smoke through real internal APIs and local database'
     }
     await stop(python); python=null;
     await page.getByLabel('Pesan untuk asisten').fill('Info restoran?');
-    const outage = page.waitForResponse(r=>r.url().endsWith('/chat/messages') && r.request().method()==='POST');
+    const outage = page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/chat/messages') && r.request().method()==='POST');
     await page.getByRole('button',{name:'Kirim',exact:true}).click();
     const fallback = await (await outage).json();
     assert.equal(fallback.status,'unavailable');

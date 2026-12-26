@@ -6,6 +6,7 @@ function fixture(transport, menuAvailable = true, drinkAvailable = true) {
   const saved = [], prompts = [];
   let menuCalls = 0, active = true;
   const sessions = {
+    async readForOrders() { if (!active) throw new Error('Synthetic expired session'); return { id: 'synthetic-session', slug: 'demo-padang' }; },
     async read() { if (!active) throw new Error('Synthetic expired session'); return { id: 'synthetic-session', slug: 'demo-padang' }; },
     async context() { return { sessionId: 'synthetic-context', context: 'synthetic' }; },
     async history() { return saved; },

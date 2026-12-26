@@ -33,7 +33,7 @@ export function validatedChatCards(value: unknown) {
     }
     if (card.type === "restaurant") {
       const profile = record(card.data);
-      if (Object.keys(profile).sort().join() !== "name,outlets,slug" || !Array.isArray(profile.outlets) || profile.outlets.length > 1 || profile.slug !== "demo-padang") throw new ServiceUnavailableException();
+      if (Object.keys(profile).sort().join() !== "name,outlets,slug" || !Array.isArray(profile.outlets) || profile.outlets.length > 1 || typeof profile.slug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile.slug) || profile.slug.length > 80) throw new ServiceUnavailableException();
       return { type: "restaurant", data: { name: text(profile.name, 200), outlets: profile.outlets.map(rawOutlet => {
         const outlet = record(rawOutlet);
         return { name: text(outlet.name, 200), address: text(outlet.address, 2000), contactPhone: text(outlet.contactPhone, 100) };

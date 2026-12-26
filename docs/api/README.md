@@ -37,6 +37,11 @@ rtk proxy npx --yes pnpm@12.15.0 dev:api
 | GET | /staff/tenants/{slug}/session | Cookie sesi + tenant cocok | Identitas dan role dari DB |
 | POST | /staff/tenants/{slug}/logout | Cookie sesi + Origin terpercaya | Cabut sesi dan hapus cookie |
 | POST | /staff/tenants/{slug}/activity | Cookie aktif + Origin + JSON kosong | Perbarui aktivitas nyata dengan jam server |
+| POST | /staff/tenants/{slug}/knowledge/documents | Owner + Origin | Buat draft dokumen FAQ atau revision tenant |
+| POST | /staff/tenants/{slug}/knowledge/documents/{id}/revisions/{revision}/approve | Owner + Origin | Setujui hash revision dengan referensi review |
+| POST | /staff/tenants/{slug}/knowledge/documents/{id}/revisions/{revision}/publish | Owner + Origin | Publikasikan revision approved secara atomik |
+| POST | /staff/tenants/{slug}/knowledge/documents/{id}/revisions/{revision}/rollback | Owner + Origin | Aktifkan kembali revision approved terdahulu |
+| DELETE | /staff/tenants/{slug}/knowledge/documents/{id} | Owner + Origin | Unpublish dokumen FAQ tenant |
 | GET | /staff/tenants/{slug}/orders | Owner/staff | Daftar pesanan tenant, 20 per halaman |
 | GET | /staff/tenants/{slug}/orders/{id} | Owner/staff | Snapshot item dan histori pembayaran |
 

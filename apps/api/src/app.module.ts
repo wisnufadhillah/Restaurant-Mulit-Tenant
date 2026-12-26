@@ -27,8 +27,6 @@ import { ChatSessionsService } from "./restaurant/chat-sessions.service";
 import { ChatSessionController } from "./restaurant/chat-session.controller";
 import { ChatMessageController, ConversationTransport } from "./restaurant/chat-message.controller";
 import { InternalToolsController } from "./restaurant/internal-tools.controller";
-import { KnowledgeController } from "./restaurant/knowledge.controller";
-import { KnowledgeRepository } from "./restaurant/knowledge.repository";
 import { AvailabilityController } from "./restaurant/availability.controller";
 import { AvailabilityService } from "./restaurant/availability.service";
 import { AvailabilityRepository } from "./restaurant/availability.repository";
@@ -38,6 +36,11 @@ import { ReservationRepository } from "./restaurant/reservation.repository";
 import { OrdersController } from "./restaurant/orders.controller";
 import { StaffOrdersController } from "./restaurant/staff-orders.controller";
 import { StaffOrdersService } from "./restaurant/staff-orders.service";
+import { KnowledgeController } from "./restaurant/knowledge.controller";
+import { KnowledgeRepository } from "./restaurant/knowledge.repository";
+import { KnowledgeManagementController } from "./restaurant/knowledge-management.controller";
+import { KnowledgeManagementRepository } from "./restaurant/knowledge-management.repository";
+import { KnowledgePublicationRepository } from "./restaurant/knowledge-publication.repository";
 
-@Module({ controllers: [StaffOrdersController, OrdersController, StaffReservationsController, ReservationController, AvailabilityController, HealthController, RestaurantController, StaffController, MenuController, TableController, HoursController, ProfileController, SpecialHoursController, ChatSessionController, ChatMessageController, InternalToolsController, KnowledgeController], providers: [StaffOrdersService, StaffReservationsService, ReservationService, ReservationRepository, AvailabilityService, AvailabilityRepository, ChatSessionsService, ConversationTransport, RestaurantService, StaffService, StaffRepository, MenuService, TableService, HoursService, ProfileService, SpecialHoursService, KnowledgeRepository] })
+@Module({ controllers: [StaffOrdersController, OrdersController, StaffReservationsController, ReservationController, AvailabilityController, KnowledgeController, KnowledgeManagementController, HealthController, RestaurantController, StaffController, MenuController, TableController, HoursController, ProfileController, SpecialHoursController, ChatSessionController, ChatMessageController, InternalToolsController], providers: [StaffOrdersService, StaffReservationsService, ReservationService, ReservationRepository, AvailabilityService, AvailabilityRepository, KnowledgeRepository, KnowledgePublicationRepository, KnowledgeManagementRepository, ChatSessionsService, ConversationTransport, RestaurantService, StaffService, StaffRepository, MenuService, TableService, HoursService, ProfileService, SpecialHoursService] })
 export class AppModule {}

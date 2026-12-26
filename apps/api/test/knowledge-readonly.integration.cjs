@@ -19,9 +19,14 @@ test('main API knowledge reads local PostgreSQL without publishing sources and r
     const snapshots = await db.knowledgeDocument.findMany({ select: { id: true, tenantId: true, activeRevision: true }, orderBy: { id: 'asc' } });
     app = await createApp();
     await app.listen(0, '127.0.0.1');
+    const live = await fetch(`${await app.getUrl()}/api/v1/health`);
+    assert.equal(live.status, 200);
+    const ready = await fetch(`${await app.getUrl()}/api/v1/health/ready`);
+    assert.equal(ready.status, 200);
+    assert.deepEqual(await ready.json(), { status: 'ready', service: 'restaurant-api', checks: { database: 'ok' } });
     const sessions = app.get(ChatSessionsService);
     for (const slug of ['demo-padang', 'demo-keluarga']) {
-      const active = sessions.create(slug), signed = sessions.context(active.token, slug);
+      const active = await sessions.create(slug), signed = await sessions.context(active.token, slug);
       const headers = { 'x-internal-service-token': process.env.INTERNAL_TOOL_SERVICE_TOKEN, 'x-internal-context': signed.context, 'x-session-id': signed.sessionId };
       const endpoint = `${await app.getUrl()}/api/v1/internal/tenants/${slug}/knowledge?q=kebijakan`;
       const response = await fetch(endpoint, { headers });
@@ -36,7 +41,7 @@ test('main API knowledge reads local PostgreSQL without publishing sources and r
       const foreign = await fetch(endpoint.replace(slug, other), { headers });
       assert.equal(foreign.status, 403);
       assert.equal(foreign.headers.get('cache-control'), 'no-store');
-      sessions.revoke(active.token, slug);
+      await sessions.revoke(active.token, slug);
       assert.equal((await fetch(endpoint, { headers })).status, 403);
     }
     assert.equal(await db.knowledgeDocument.count(), before);

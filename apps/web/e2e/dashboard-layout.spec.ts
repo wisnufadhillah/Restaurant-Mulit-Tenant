@@ -16,7 +16,9 @@ for (const role of ['owner', 'staff']) {
       await page.setViewportSize({ width, height: 850 });
       const errors: string[] = [];
       page.on('pageerror', error => errors.push(error.message));
-      for (const [tab, title] of [['overview', 'Ikhtisar operasional restoran'], ['outlets', 'Lokasi restoran'], ['profile', 'Profil restoran'], ['hours', 'Jam operasional'], ['tables', 'Konfigurasi meja'], ['reservations', 'Manajemen reservasi meja'], ['menu', 'Katalog menu masakan'], ['audit', 'Audit dan jejak aktivitas']]) {
+      const tabs: [string, string][] = [['overview', 'Ikhtisar operasional restoran'], ['outlets', 'Lokasi restoran'], ['profile', 'Profil restoran'], ['hours', 'Jam operasional'], ['tables', 'Konfigurasi meja'], ['reservations', 'Manajemen reservasi meja'], ['menu', 'Katalog menu masakan'], ['audit', 'Audit dan jejak aktivitas']];
+      if (role === 'owner') tabs.push(['knowledge', 'FAQ chatbot']);
+      for (const [tab, title] of tabs) {
         await page.goto(`/dashboard?tab=${tab}`);
         await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
         await expect(page.getByText(/Memuat (data restoran|profil restoran|jadwal|hari khusus|meja|reservasi|menu)…/)).toHaveCount(0);
@@ -40,6 +42,12 @@ for (const role of ['owner', 'staff']) {
         if (tab === 'profile') await expect(page.getByLabel('Nama restoran', { exact: true })).toHaveJSProperty('readOnly', role === 'staff');
         if (tab === 'hours') await expect(page.getByRole('button', { name: 'Simpan Senin', exact: true })).toHaveCount(role === 'owner' ? 1 : 0);
         if (tab === 'tables') await expect(page.getByRole('button', { name: 'Simpan meja', exact: true })).toHaveCount(role === 'owner' ? 1 : 0);
+      }
+      await page.goto('/dashboard?tab=knowledge');
+      if (role === 'staff') await expect(page).toHaveURL(/\/dashboard(?:\?.*)?$/);
+      else {
+        if (width < 1025) await page.getByRole('button', { name: 'Buka navigasi', exact: true }).click();
+        await expect(page.getByRole('link', { name: /FAQ chatbot/ })).toBeVisible();
       }
       expect(errors).toEqual([]);
     });

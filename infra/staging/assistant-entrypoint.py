@@ -17,13 +17,23 @@ def secret(name: str, minimum: int = 1) -> str:
     return value
 
 
+def secret_path(name: str) -> str:
+    path = os.environ.get(f"{name}_FILE", "")
+    if not re.fullmatch(r"/run/secrets/[a-z_]+", path) or not Path(path).is_file():
+        raise ValueError("Missing secret file")
+    return path
+
+
 def main() -> None:
     for name in ("ASSISTANT_GATEWAY_TOKEN", "INTERNAL_TOOL_SERVICE_TOKEN"):
         os.environ[name] = secret(name, 32)
     os.environ["OPENROUTER_API_KEY"] = secret("OPENROUTER_API_KEY")
+    cert = secret_path("ASSISTANT_TLS_CERT")
+    key = secret_path("ASSISTANT_TLS_KEY")
+    ca = secret_path("ASSISTANT_TLS_CA")
     os.execv("/app/agno-v2/.venv/bin/python", [
         "/app/agno-v2/.venv/bin/python", "-m", "uvicorn", "app.main:app",
-        "--host", "127.0.0.1", "--port", "8010", "--no-access-log",
+        "--host", "0.0.0.0", "--port", "8443", "--ssl-certfile", cert, "--ssl-keyfile", key, "--no-access-log",
     ])
 
 

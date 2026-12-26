@@ -60,7 +60,7 @@ test('published FAQ reaches real browser through web proxy, API gateway, Python 
     await page.getByRole('button', { name: 'Chat AI', exact: true }).click();
     await page.getByRole('button', { name: 'Kirim', exact: true }).waitFor();
     await page.getByLabel('Pesan untuk asisten').fill('Apakah saya perlu akun untuk menggunakan website?');
-    const responseObserved = page.waitForResponse(response => response.url().endsWith('/chat/messages') && response.request().method() === 'POST');
+    const responseObserved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/chat/messages') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Kirim', exact: true }).click();
     const response = await responseObserved;
     assert.equal(response.status(), 200);
@@ -80,7 +80,7 @@ test('published FAQ reaches real browser through web proxy, API gateway, Python 
     assert.ok(facility.cards.some(card => card.type === 'knowledge' && card.data.some(item => item.title === 'Fasilitas apa saja yang tersedia di restoran?')));
     for (const message of ['Lihat menu', 'Jam buka hari ini kapan?', 'Mau reservasi']) {
       await page.getByLabel('Pesan untuk asisten').fill(message);
-      const observed = page.waitForResponse(response => response.url().endsWith('/chat/messages') && response.request().method() === 'POST');
+      const observed = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/chat/messages') && response.request().method() === 'POST');
       await page.getByRole('button', { name: 'Kirim', exact: true }).click();
       const turn = await (await observed).json();
       assert.equal(turn.status, 'ok');

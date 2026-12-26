@@ -169,6 +169,10 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=menu)))
         self.assertIn('tunjang belum tercantum', result['message'])
         self.assertEqual(result['attempted_requests'], 0)
+        result = await run_gateway(self.request('Menu apa saja yang tersedia?'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(forbidden), api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=menu)))
+        self.assertIn('Dendeng balado', result['message'])
+        self.assertNotIn('belum tercantum', result['message'])
 
     async def test_combined_taste_recommendation_respects_both_preferences(self):
         def forbidden(_):
@@ -219,6 +223,32 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('fasilitas restoran belum dipublikasikan', result['message'])
         self.assertNotIn('parkir', result['message'].casefold())
         self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_published_knowledge_answers_directly_without_model(self):
+        excerpt = {'documentId': '11111111-1111-4111-8111-111111111111', 'revision': 1, 'position': 0,
+                   'title': 'Parkir restoran', 'text': 'Parkir demo gratis untuk dua jam pertama.'}
+        result = await run_gateway(self.request('Ada parkir gratis?'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(lambda _: self.fail('Published FAQ should not invoke model')),
+            api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'data': [excerpt], 'source': 'restaurant_knowledge'})))
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['message'], excerpt['text'])
+        self.assertEqual(result['cards'][0]['type'], 'knowledge')
+        self.assertEqual(result['attempted_requests'], 0)
+
+    async def test_common_lost_item_and_rice_phrasing_uses_faq(self):
+        excerpts = [
+            {'documentId': '11111111-1111-4111-8111-111111111111', 'revision': 1, 'position': 0,
+             'title': 'Barang tertinggal', 'text': 'Untuk barang tertinggal, tanyakan kepada staf melalui kanal resmi demo.'},
+            {'documentId': '22222222-2222-4222-8222-222222222222', 'revision': 1, 'position': 0,
+             'title': 'Nasi termasuk', 'text': 'Dalam data demo, nasi putih termasuk pada beberapa menu lauk yang disebutkan.'},
+        ]
+        for message, excerpt in zip(('Bagaimana mencari barang yang tertinggal?', 'Nasi sudah termasuk di menu lauk?'), excerpts):
+            with self.subTest(message=message):
+                result = await run_gateway(self.request(message), model_settings=SETTINGS,
+                    model_transport=httpx.MockTransport(lambda _: self.fail('FAQ should not invoke model')),
+                    api_transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'data': [excerpt], 'source': 'restaurant_knowledge'})))
+                self.assertEqual(result['message'], excerpt['text'])
+                self.assertEqual(result['attempted_requests'], 0)
 
     async def test_provider_failure_reports_real_attempt(self):
         for status, category in [(429, 'rate_limited'), (402, 'credit_or_quota'), (503, 'upstream_error')]:

@@ -11,7 +11,7 @@
 | Bentuk SaaS | Shared database, shared schema; belum menjual langganan, belum onboarding mandiri |
 | Tim dan tenggat | Dua pengembang; target fitur inti 13 Desember, demo stabil 20 Desember 2026, buffer sampai 31 Desember |
 | Model | OpenRouter (`OPENROUTER_MODEL`, default `openrouter/free`) dipanggil server-side oleh service assistant |
-| AI | `ChatbotWidget.tsx` -> NestJS `/api/v1/chat/*` -> `apps/assistant` (Agno) -> OpenRouter; API bisnis mengikat tenant/session dan memvalidasi hasil. `agno-v2` bukan runtime chatbot aktif |
+| AI | `ChatbotWidget.tsx` -> Next.js same-origin BFF -> NestJS `/api/v1/chat/*` -> `agno-v2` Agno gateway -> OpenRouter; API bisnis mengikat tenant/session dan memvalidasi hasil |
 | Pengetahuan | Profil, menu, availability, dan knowledge terpublikasi dibaca lewat tool internal API dengan scope tenant; assistant tidak mengakses SQL/database langsung |
 | Reservasi | Satu meja per reservasi melalui form web atau chatbot; chatbot hanya membuat booking setelah ringkasan terkini dan konfirmasi eksplisit customer lewat kontrol UI |
 | Aksi AI | Chatbot dapat mengusulkan order dari menu dan membuat order setelah konfirmasi UI; reservasi juga hanya dibuat setelah konfirmasi UI. Tidak dapat melihat/membatalkan booking atau memutuskan status pembayaran |
@@ -161,7 +161,7 @@ Restoran adalah istilah produk/UI untuk satu brand dan satu lokasi operasional. 
 
 ### Pengalaman chatbot website
 
-Widget **Chat AI** dibuka atas tindakan customer, tidak menutup navigasi/CTA, mendukung keyboard dan mobile. Chatbot mengirim pesan dan riwayat dari `sessionStorage`, menerima respons **streaming SSE** dari OpenRouter melalui `/api/chat`, serta merender **Markdown** secara aman tanpa raw HTML. Tool calling dibatasi ke pemeriksaan availability, proposal dari menu aktif, dan pembuatan reservasi/order melalui backend setelah konfirmasi UI; model tidak menerima credential atau data privat customer.
+Widget **Chat AI** dibuka atas tindakan customer, tidak menutup navigasi/CTA, mendukung keyboard dan mobile. Chatbot mengirim pesan melalui BFF same-origin ke API bisnis, lalu menerima respons tervalidasi dari gateway Agno; jawaban dirender sebagai **Markdown** secara aman tanpa raw HTML. Tool calling dibatasi ke pemeriksaan availability, proposal dari menu aktif, dan pembuatan reservasi/order melalui backend setelah konfirmasi UI; model tidak menerima credential atau data privat customer.
 
 ### Alur pengalaman customer
 
@@ -169,8 +169,10 @@ Widget **Chat AI** dibuka atas tindakan customer, tidak menutup navigasi/CTA, me
 flowchart TD
     Start[Website restoran] --> Pages[Profil - menu - lokasi - jam buka]
     Start --> Chat[Widget Chat AI opsional]
-    Chat --> Proxy[Next.js /api/chat proxy]
-    Proxy --> LLM[OpenRouter API - streaming]
+    Chat --> Proxy[Next.js same-origin BFF]
+    Proxy --> API[API bisnis - tenant/session scope]
+    API --> Assistant[agno-v2 Agno gateway]
+    Assistant --> LLM[OpenRouter API]
     Start --> Form[Form reservasi privat]
     Form --> Summary[Periksa detail - belum menahan meja]
     Summary --> Confirm[Customer konfirmasi eksplisit]
@@ -229,10 +231,10 @@ Hanya `confirmed` memblokir interval. Transisi akhir tidak bisa dibalik. Penyimp
 
 | Komponen | Pilihan | Alasan dan batas |
 | --- | --- | --- |
-| Web & Chat Proxy | Next.js + TypeScript | Halaman customer, dashboard, form konfirmasi, widget chat (`ChatbotWidget.tsx`), dan proxy `/api/chat` ke OpenRouter |
-| API bisnis | NestJS + PostgreSQL | Seluruh aturan reservasi, auth, tenant, menu, jam buka, dan audit (modul `chat-*` diputus dari runtime aktif) |
+| Web & Chat Proxy | Next.js + TypeScript | Halaman customer, dashboard, form konfirmasi, widget chat (`ChatbotWidget.tsx`), dan same-origin BFF `/chat/*` ke API bisnis |
+| API bisnis | NestJS + PostgreSQL | Seluruh aturan reservasi, auth, tenant, menu, jam buka, knowledge, dan audit; memanggil assistant dengan service token dan signed context |
 | Akses DB bisnis | Prisma dengan migrasi SQL untuk constraint khusus | Satu pemilik migrasi |
-| Runtime AI | Dihandle langsung oleh OpenRouter API via `/api/chat` | `agno-v2` dan `apps/assistant` diputus (disimpan di repo sebagai arsip/nonaktif) |
+| Runtime AI | Agno gateway pada `agno-v2` dengan OpenRouter server-side | Runtime terpisah dari API bisnis; production memakai private HTTPS origin, service token, bounded request dan fallback |
 | Model | OpenRouter (`OPENROUTER_MODEL`, default `openrouter/free`) | Dikonfigurasi server-side lewat `.env` (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, opsional `OPENROUTER_SYSTEM_PROMPT`) |
 | Deployment demo | Lokal atau satu host yang mampu menjalankan komponen | Database satu; tidak perlu platform agent berbayar |
 
@@ -518,7 +520,7 @@ Runtime chatbot aktif memakai service assistant dan API bisnis; model tidak memi
 
 - **Frontend (`apps/web/app/components/ChatbotWidget.tsx`)**: mengirim pesan ke proxy web dan merender jawaban serta action yang divalidasi.
 - **API bisnis (`apps/api/src/restaurant/chat-*`)**: mengikat tenant dan sesi, menyensor input, memanggil assistant, memvalidasi tool result/action, dan menangani konfirmasi privat.
-- **Service assistant (`apps/assistant`)**: menjalankan bounded Agno turn dan tool internal yang diizinkan; OpenRouter dipanggil server-side. `agno-v2` bukan runtime chatbot aktif.
+- **Service assistant (`agno-v2`)**: menjalankan bounded Agno turn dan tool internal yang diizinkan; OpenRouter dipanggil server-side. `apps/assistant` bukan source runtime pada repository ini.
 - **Sumber data**: assistant membaca profil, menu, knowledge, dan availability melalui API internal; tidak menjalankan SQL atau mengakses PostgreSQL langsung.
 
 ### Spesifikasi pesanan web dan chatbot

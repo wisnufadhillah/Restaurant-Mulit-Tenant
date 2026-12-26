@@ -11,6 +11,7 @@ import DashboardViews from "./DashboardViews";
 import AuditManager from "./AuditManager";
 import DashboardShell from "./DashboardShell";
 import OrderManager from "./OrderManager";
+import KnowledgeManager from "./KnowledgeManager";
 import "./dashboard.css";
 
 const sections = [
@@ -19,6 +20,7 @@ const sections = [
   { key: "outlets", label: "Lokasi restoran", description: "Lokasi, jam dan meja", icon: "building" },
   { key: "menu", label: "Menu masakan", description: "Ketersediaan dan harga", icon: "menu" },
   { key: "orders", label: "Pesanan", description: "Pesanan dan pembayaran sandbox", icon: "audit" },
+  { key: "knowledge", label: "FAQ chatbot", description: "Jawaban dan kebijakan restoran", icon: "menu" },
   { key: "audit", label: "Audit aktivitas", description: "Riwayat perubahan operasional", icon: "audit" },
 ];
 const titles: Record<string, [string, string]> = {
@@ -27,6 +29,7 @@ const titles: Record<string, [string, string]> = {
   outlets: ["Lokasi restoran", "Informasi lokasi, kontak publik, jadwal pelayanan dan konfigurasi meja."],
   menu: ["Katalog menu masakan", "Kelola harga, ketersediaan dan hidangan yang tampil di website."],
   orders: ["Pesanan restoran", "Baca pesanan dan histori pembayaran sandbox. Tidak ada perubahan status manual."],
+  knowledge: ["FAQ chatbot", "Tulis fakta restoran, periksa setiap revisi, lalu setujui dan publikasikan jawaban."],
   audit: ["Audit dan jejak aktivitas", "Riwayat perubahan data operasional restoran."],
   tables: ["Konfigurasi meja", "Atur nama, kapasitas dan status meja pada lokasi restoran."],
   hours: ["Jam operasional", "Atur jadwal mingguan dan pengecualian tanggal khusus."],
@@ -48,21 +51,22 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const requestedTab = (await searchParams).tab ?? "overview";
   const tab = requestedTab === "categories" ? "menu" : Object.hasOwn(titles, requestedTab) ? requestedTab : "overview";
   const active = ["tables", "hours", "profile"].includes(tab) ? "outlets" : tab;
-  let session;
+  let session: Awaited<ReturnType<typeof staffSession>> = null;
   let unavailable = false;
   try { session = await staffSession(); } catch { unavailable = true; }
   if (!unavailable && !session) redirect("/login");
+  if (session?.role !== "owner" && tab === "knowledge") redirect("/dashboard");
   const [title, description] = titles[tab];
   return <DashboardShell navigationKey={tab} validUntil={session?.validUntil} topbar={<><p>Dapur Sela <span>/</span> Operasional</p><div><span className="sela-admin-timezone">Zona waktu: WIB (UTC+7)</span><Link href="/">Lihat website</Link></div></>} sidebar={<>
       <Link className="sela-admin-brand" href="/"><span className="sela-admin-monogram">DS</span><span><strong>Dapur Sela</strong><small>RUANG OPERASIONAL</small></span></Link>
       <div className="sela-admin-outlet"><span>RESTORAN</span><strong>{session?.slug ?? "Sesi belum terverifikasi"}</strong><small>{session ? "Sesi terverifikasi" : "Layanan belum terhubung"}</small></div>
-      <nav aria-label="Navigasi pengelola">{sections.map(section => <Link key={section.key} href={section.key === "overview" ? "/dashboard" : `/dashboard?tab=${section.key}`} aria-current={active === section.key ? "page" : undefined}><DashboardIcon name={section.icon} /><span><strong>{section.label}</strong><small>{section.description}</small></span></Link>)}</nav>
+      <nav aria-label="Navigasi pengelola">{sections.filter(section => section.key !== "knowledge" || session?.role === "owner").map(section => <Link key={section.key} href={section.key === "overview" ? "/dashboard" : `/dashboard?tab=${section.key}`} aria-current={active === section.key ? "page" : undefined}><DashboardIcon name={section.icon} /><span><strong>{section.label}</strong><small>{section.description}</small></span></Link>)}</nav>
       {session && <div className="sela-admin-account"><span className="sela-admin-avatar" aria-hidden="true">{session.username.slice(0, 1).toUpperCase()}</span><div><strong>{session.username}</strong><p>{session.role === "owner" ? "Pemilik restoran" : "Staff operasional"}</p></div><LogoutButton /></div>}
     </>}>
       <main id="staff-content" className="sela-admin-main" tabIndex={-1}>
         <header className="sela-admin-heading"><div><p className="sela-admin-breadcrumb">Ruang pengelola / {sections.find(section => section.key === active)?.label}</p><h1>{title}</h1><p>{description}</p></div>{tab === "overview" && <Link className="senja-button" href="/dashboard?tab=menu">Kelola menu <span aria-hidden="true">→</span></Link>}</header>
         {active === "outlets" && <nav className="sela-admin-subnav" aria-label="Pengaturan lokasi restoran">{[["outlets", "Lokasi"], ["profile", "Profil"], ["hours", "Jam & hari khusus"], ["tables", "Meja"]].map(([key, label]) => <Link key={key} href={`/dashboard?tab=${key}`} aria-current={tab === key ? "page" : undefined}>{label}</Link>)}</nav>}
-        {unavailable ? <div className="senja-service-state"><h2>Sesi belum dapat diperiksa.</h2><p role="alert">Pastikan API berjalan, lalu muat ulang halaman. Data restoran belum ditampilkan.</p><Link className="senja-text-link" href="/dashboard">Periksa sesi lagi</Link></div> : tab === "orders" ? <OrderManager /> : tab === "reservations" ? <ReservationManager /> : tab === "profile" ? <ProfileManager role={session!.role} /> : tab === "hours" ? <HoursManager role={session!.role} /> : tab === "tables" ? <TableManager role={session!.role} /> : tab === "menu" ? <MenuManager role={session!.role} /> : tab === "overview" || tab === "outlets" ? <DashboardViews view={tab} /> : <AuditManager />}
+        {unavailable ? <div className="senja-service-state"><h2>Sesi belum dapat diperiksa.</h2><p role="alert">Pastikan API berjalan, lalu muat ulang halaman. Data restoran belum ditampilkan.</p><Link className="senja-text-link" href="/dashboard">Periksa sesi lagi</Link></div> : tab === "orders" ? <OrderManager /> : tab === "reservations" ? <ReservationManager /> : tab === "profile" ? <ProfileManager role={session!.role} /> : tab === "hours" ? <HoursManager role={session!.role} /> : tab === "tables" ? <TableManager role={session!.role} /> : tab === "menu" ? <MenuManager role={session!.role} /> : tab === "knowledge" ? <KnowledgeManager /> : tab === "overview" || tab === "outlets" ? <DashboardViews view={tab} /> : <AuditManager />}
       </main>
   </DashboardShell>;
 }

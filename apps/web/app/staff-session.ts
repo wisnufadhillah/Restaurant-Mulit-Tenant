@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 
 const configuredApiOrigin = process.env.API_ORIGIN ?? "http://127.0.0.1:3001";
 const apiUrl = new URL(configuredApiOrigin);
-if (apiUrl.origin !== configuredApiOrigin || apiUrl.username || apiUrl.password || !["http:", "https:"].includes(apiUrl.protocol)) throw new Error("Invalid API origin configuration");
+const localPlaywrightApi = process.env.PLAYWRIGHT_TEST === "true" && configuredApiOrigin === "http://127.0.0.1:3311" && process.env.STAFF_ORIGIN === "http://127.0.0.1:3100";
+if (apiUrl.origin !== configuredApiOrigin || apiUrl.username || apiUrl.password || !["http:", "https:"].includes(apiUrl.protocol) || (process.env.NODE_ENV === "production" && apiUrl.protocol !== "https:" && !localPlaywrightApi)) throw new Error("Invalid API origin configuration");
 export const API_ORIGIN = configuredApiOrigin;
 export const SESSION_COOKIE = "senja_staff";
 export const TENANT_COOKIE = "senja_staff_tenant";

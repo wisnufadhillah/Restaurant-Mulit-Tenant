@@ -7,7 +7,7 @@ import { assertKnowledgePublishable } from "./knowledge-publication";
 export class KnowledgePublicationRepository implements OnModuleDestroy {
   private readonly db = createDatabaseClient();
 
-  publish(tenantId: string, documentId: string, revision: number) {
+  publish(tenantId: string, documentId: string, revision: number, actorId?: string, action = "published") {
     return this.db.$transaction(async tx => {
       await tx.$executeRaw`SELECT id FROM knowledge_documents WHERE tenant_id = ${tenantId}::uuid AND id = ${documentId}::uuid FOR UPDATE`;
       const document = await tx.knowledgeDocument.findUnique({ where: { tenantId_id: { tenantId, id: documentId } } });
@@ -20,17 +20,19 @@ export class KnowledgePublicationRepository implements OnModuleDestroy {
       await tx.knowledgeDocumentRevision.updateMany({ where: { tenantId, documentId, status: "published", revision: { not: revision } }, data: { status: "unpublished" } });
       await tx.knowledgeDocumentRevision.update({ where: { tenantId_documentId_revision: { tenantId, documentId, revision } }, data: { status: "published", publishedAt: row.publishedAt ?? new Date() } });
       await tx.knowledgeDocument.update({ where: { tenantId_id: { tenantId, id: documentId } }, data: { activeRevision: revision } });
+      if (actorId) await tx.operationalAudit.create({ data: { tenantId, staffId: actorId, action: `knowledge.${action}:${documentId}:${revision}` } });
       return { documentId, revision };
     }, { isolationLevel: "ReadCommitted", maxWait: 2000, timeout: 5000 });
   }
 
-  unpublish(tenantId: string, documentId: string) {
+  unpublish(tenantId: string, documentId: string, actorId?: string) {
     return this.db.$transaction(async tx => {
       await tx.$executeRaw`SELECT id FROM knowledge_documents WHERE tenant_id = ${tenantId}::uuid AND id = ${documentId}::uuid FOR UPDATE`;
       const document = await tx.knowledgeDocument.findUnique({ where: { tenantId_id: { tenantId, id: documentId } } });
       if (!document) throw new NotFoundException();
       await tx.knowledgeDocument.update({ where: { tenantId_id: { tenantId, id: documentId } }, data: { activeRevision: null } });
       await tx.knowledgeDocumentRevision.updateMany({ where: { tenantId, documentId, status: "published" }, data: { status: "unpublished" } });
+      if (actorId) await tx.operationalAudit.create({ data: { tenantId, staffId: actorId, action: `knowledge.unpublished:${documentId}` } });
     }, { isolationLevel: "ReadCommitted", maxWait: 2000, timeout: 5000 });
   }
 

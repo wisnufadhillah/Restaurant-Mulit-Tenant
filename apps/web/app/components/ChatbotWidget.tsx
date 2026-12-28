@@ -4,10 +4,19 @@ import { useEffect, useRef, useState } from "react";
 import ChatMarkdown from "./ChatMarkdown";
 import ChatReservationForm, { type ChatReservationAction } from "./ChatReservationForm";
 
+interface MenuItem {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  isAvailable: boolean;
+}
+interface MenuCard { type: "menu"; data: MenuItem[]; }
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   actions?: ChatAction[];
+  cards?: MenuCard[];
 }
 
 interface NavigateAction {
@@ -38,6 +47,28 @@ const MAX_STORED_MESSAGES = 40;
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 function safeChatText(value: string) {
   return value.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[kontak disamarkan]").replace(/\+?\d[\d ()-]{6,}\d/g, candidate => /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : "[nomor disamarkan]");
+}
+
+function chatCard(value: unknown): MenuCard | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const card = value as Record<string, unknown>;
+  if (card.type !== "menu" || !Array.isArray(card.data) || card.data.length > 100) return undefined;
+  const data = card.data.filter((item): item is MenuItem => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const value = item as Record<string, unknown>;
+    return typeof value.id === "string" && /^[0-9a-f-]{36}$/i.test(value.id)
+      && typeof value.name === "string" && value.name.length <= 120
+      && typeof value.description === "string" && value.description.length <= 1000
+      && Number.isSafeInteger(value.price) && Number(value.price) >= 0
+      && typeof value.isAvailable === "boolean";
+  }).map(item => ({
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    price: Number(item.price),
+    isAvailable: item.isAvailable,
+  }));
+  return data.length ? { type: "menu", data } : undefined;
 }
 
 function chatAction(value: unknown): ChatAction | undefined {
@@ -286,15 +317,16 @@ export default function ChatbotWidget() {
         const payload = (await response.json().catch(() => null)) as { message?: string } | null;
         throw new Error(payload?.message || "Gagal mendapatkan respons dari asisten.");
       }
-      const payload = (await response.json()) as { message?: string; actions?: unknown[] };
+      const payload = (await response.json()) as { message?: string; actions?: unknown[]; cards?: unknown[] };
       if (!payload.message?.trim()) throw new Error("Respons asisten kosong.");
       const diagnostics = Array.isArray((payload as { diagnostics?: unknown }).diagnostics) ? (payload as { diagnostics: { category?: string }[] }).diagnostics : [];
       const failed = ["partial", "unavailable", "timeout"].includes(String((payload as { status?: unknown }).status)) || diagnostics.some(item => typeof item.category === "string" && item.category.startsWith("tool_")) || /(?:belum|tidak) (?:bisa )?(?:memahami|paham)|maksud(?:nya)? belum jelas/i.test(payload.message);
       consecutiveFailures.current = failed ? consecutiveFailures.current + 1 : 0;
       setShowManualFallback(consecutiveFailures.current >= 2);
       const actions = Array.isArray(payload.actions) ? payload.actions.map(chatAction).filter((item): item is ChatAction => item !== undefined) : [];
+      const cards = Array.isArray(payload.cards) ? payload.cards.map(chatCard).filter((item): item is MenuCard => item !== undefined) : [];
       addOrderActions(actions.filter((action): action is OrderAction => action.type === "order"));
-      setMessages([...requestMessages, { role: "assistant", content: payload.message, actions: actions.filter(action => action.type !== "order") }]);
+      setMessages([...requestMessages, { role: "assistant", content: payload.message, actions: actions.filter(action => action.type !== "order"), cards }]);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setMessages(messages);
@@ -307,6 +339,34 @@ export default function ChatbotWidget() {
       setPending(false);
     }
   }
+
+  const orderDraft = orderLines.length > 0 && (
+    <section className="sela-chat-bubble sela-chat-assistant sela-order-draft" aria-label="Ringkasan pesanan">
+      <h3>Draft pesanan</h3>
+      {orderLines.map(line => <div className="sela-order-line" key={line.id}>
+        <span>{line.quantity} × {line.name}</span><strong>{rupiah.format(line.price * line.quantity)}</strong>
+        {!orderLocked && <button type="button" aria-label={`Hapus ${line.name} dari draft`} disabled={orderBusy} onClick={() => removeOrderLine(line.id)}>Hapus</button>}
+      </div>)}
+      {!orderQuote && <p>Total sementara: {rupiah.format(orderLines.reduce((sum, line) => sum + line.price * line.quantity, 0))}. Pajak/ongkir tidak diterapkan oleh checkout saat ini.</p>}
+      {!order && <>
+        <label className="sela-order-name" htmlFor="chat-order-customer-name">Atas nama siapa?</label>
+        <span className="sela-order-name-hint">Nama ini dipakai untuk pesananmu.</span>
+        <input id="chat-order-customer-name" autoComplete="name" maxLength={120} placeholder="Contoh: Rina" value={orderName} onChange={event => { setOrderName(event.target.value); if (orderQuote) { setOrderQuote(null); setOrderNotice("Nama berubah; periksa ringkasan final kembali."); } }} disabled={orderBusy} />
+        {orderQuote && <div className="sela-order-confirmation" role="group" aria-label="Ringkasan final pesanan">
+          <h4>Periksa ringkasan final</h4>
+          {orderQuote.items.map(line => <p key={line.id}>{line.quantity} × {line.name} · {rupiah.format(line.price)} · subtotal {rupiah.format(line.subtotal)}</p>)}
+          <p>Pajak: tidak diterapkan · Ongkir: tidak diterapkan</p>
+          <p><strong>Total {rupiah.format(orderQuote.total)}</strong></p>
+          <small>Konfirmasi berlaku sampai {new Date(orderQuote.expiresAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB.</small>
+        </div>}
+        <button type="button" disabled={orderBusy || !orderName.trim()} onClick={() => void (orderQuote ? confirmOrder() : reviewOrder())}>
+          {orderBusy ? "Menyiapkan…" : orderQuote ? "Konfirmasi & lanjut bayar" : "Lihat ringkasan pesanan"}
+        </button>
+      </>}
+      {order && <div role="status"><p>Order {order.code} tersimpan · Total {rupiah.format(order.orderTotal)} · Pembayaran: {order.paymentStatus}</p>{order.redirectUrl && order.paymentStatus !== "settlement" && <a className="sela-payment-button" href={order.redirectUrl} target="_blank" rel="noopener noreferrer"><span>Bayar sekarang</span><small>Checkout aman melalui Midtrans</small></a>}</div>}
+      <p className="sela-chat-error" role="status">{orderNotice}</p>
+    </section>
+  );
 
   return (
     <>
@@ -374,6 +434,29 @@ export default function ChatbotWidget() {
                 ) : (
                   <p>{item.content}</p>
                 )}
+                {item.cards?.map(card => (
+                  <section className="sela-chat-card sela-chat-menu-card" aria-label="Menu aktif" key={card.type}>
+                    <h3>Menu aktif</h3>
+                    {card.data.map(menuItem => (
+                      <div className="sela-chat-menu-item" key={menuItem.id}>
+                        <p><strong>{menuItem.name}</strong></p>
+                        {menuItem.description && <p>{menuItem.description}</p>}
+                        <p>{rupiah.format(menuItem.price)} · {menuItem.isAvailable ? "Tersedia" : "Habis"}</p>
+                        <button type="button" disabled={!menuItem.isAvailable || orderLocked || orderBusy} onClick={() => addOrderActions([{
+                          type: "order",
+                          id: menuItem.id,
+                          label: `Tambah 1 porsi ${menuItem.name}`,
+                          itemId: menuItem.id,
+                          itemName: menuItem.name,
+                          unitPrice: menuItem.price,
+                          quantity: 1,
+                        }])}>
+                          {menuItem.isAvailable ? "Tambah 1 porsi" : "Habis"}
+                        </button>
+                      </div>
+                    ))}
+                  </section>
+                ))}
                 {item.actions?.map(action => (
                   <div className="sela-chat-actions" key={action.id}>
                     <button type="button" onClick={() => useAction(action)}>
@@ -390,34 +473,11 @@ export default function ChatbotWidget() {
               <span>Sedang mengetik…</span>
             </div>
           )}
+          {orderDraft}
         </div>
 
         {reservationAction && <ChatReservationForm key={`${reservationAction.date}-${reservationAction.time}-${reservationAction.partySize}`} action={reservationAction} onClose={close} />}
         <footer className="sela-chat-footer" hidden={Boolean(reservationAction)}>
-          {orderLines.length > 0 && <section className="sela-chat-card sela-order-draft" aria-label="Ringkasan pesanan">
-            <h3>Draft pesanan</h3>
-            {orderLines.map(line => <div className="sela-order-line" key={line.id}>
-              <span>{line.quantity} × {line.name}</span><strong>{rupiah.format(line.price * line.quantity)}</strong>
-              {!orderLocked && <button type="button" aria-label={`Hapus ${line.name} dari draft`} disabled={orderBusy} onClick={() => removeOrderLine(line.id)}>Hapus</button>}
-            </div>)}
-            {!orderQuote && <p>Total sementara: {rupiah.format(orderLines.reduce((sum, line) => sum + line.price * line.quantity, 0))}. Pajak/ongkir tidak diterapkan oleh checkout saat ini.</p>}
-            {!order && <>
-              <label className="sela-order-name" htmlFor="chat-order-customer-name">Nama pemesan</label>
-               <input id="chat-order-customer-name" autoComplete="name" maxLength={120} value={orderName} onChange={event => { setOrderName(event.target.value); if (orderQuote) { setOrderQuote(null); setOrderNotice("Nama berubah; periksa ringkasan final kembali."); } }} disabled={orderBusy} />
-              {orderQuote && <div className="sela-order-confirmation" role="group" aria-label="Ringkasan final pesanan">
-                <h4>Periksa ringkasan final</h4>
-                {orderQuote.items.map(line => <p key={line.id}>{line.quantity} × {line.name} · {rupiah.format(line.price)} · subtotal {rupiah.format(line.subtotal)}</p>)}
-                <p>Pajak: tidak diterapkan · Ongkir: tidak diterapkan</p>
-                <p><strong>Total {rupiah.format(orderQuote.total)}</strong></p>
-                <small>Konfirmasi berlaku sampai {new Date(orderQuote.expiresAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB.</small>
-              </div>}
-              <button type="button" disabled={orderBusy || !orderName.trim()} onClick={() => void (orderQuote ? confirmOrder() : reviewOrder())}>
-                {orderBusy ? "Memproses…" : orderQuote ? "Konfirmasi pesanan & lanjut ke Snap" : "Tampilkan ringkasan final"}
-              </button>
-            </>}
-            {order && <div role="status"><p>Order {order.code} tersimpan · Total {rupiah.format(order.orderTotal)} · Pembayaran: {order.paymentStatus}</p>{order.redirectUrl && order.paymentStatus !== "settlement" && <a className="sela-payment-button" href={order.redirectUrl} target="_blank" rel="noopener noreferrer"><span>Bayar sekarang</span><small>Checkout aman melalui Midtrans</small></a>}</div>}
-            <p className="sela-chat-error" role="status">{orderNotice}</p>
-          </section>}
           {showManualFallback && <p className="sela-chat-fallback" role="status">Chat sedang kesulitan membantu reservasi. <a href="#reservasi" onClick={close}>Isi form manual</a></p>}
           <p className="sela-chat-error" role="status">
             {error}

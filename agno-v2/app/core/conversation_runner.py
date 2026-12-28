@@ -566,9 +566,23 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     audit('prepare_order', 'started', arguments={'message_length': len(prompt)})
                     try:
                         menu = await search_menu()
-                        normalized = prompt.casefold()
+                        current_text = prompt.casefold()
                         items = sorted(menu['data'], key=lambda item: len(item['name']), reverse=True)
+                        normalized = current_text
                         mentioned = [item for item in items if item['name'].casefold() in normalized]
+                        # A quantity reply can omit item names: reuse the latest customer order request.
+                        order_context = current_text
+                        if not mentioned and isinstance(history, list):
+                            for entry in reversed(history):
+                                if not isinstance(entry, dict) or entry.get('role') != 'user' or not isinstance(entry.get('content'), str):
+                                    continue
+                                candidate = entry['content'].casefold()
+                                candidate_items = [item for item in items if item['name'].casefold() in candidate]
+                                if candidate_items:
+                                    order_context = candidate + ' ' + current_text
+                                    normalized = order_context
+                                    mentioned = candidate_items
+                                    break
                         if not mentioned:
                             audit('prepare_order', 'finished', result={'status': 'not_found'})
                             return 'Saya tidak menemukan menu yang diminta pada menu aktif. Silakan pilih nama menu yang tersedia.'
@@ -577,12 +591,20 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                             return 'Satu ringkasan dapat memuat maksimal tiga jenis menu. Silakan bagi pesanan menjadi beberapa pesan.'
                         quantities = []
                         words = {'satu': 1, 'dua': 2, 'tiga': 3, 'empat': 4, 'lima': 5, 'enam': 6, 'tujuh': 7, 'delapan': 8, 'sembilan': 9, 'sepuluh': 10}
+                        shared_quantity = re.search(r'\bmasing[- ]masing\s+(?:sebanyak\s+)?(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\b', current_text, re.IGNORECASE)
+                        standalone_quantity = re.fullmatch(r'\s*(?:masing[- ]masing\s+)?(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*(?:porsi|bungkus|pcs|buah)?[.!]?\s*', current_text, re.IGNORECASE)
+                        shared_raw = (shared_quantity.group(1) if shared_quantity else standalone_quantity.group(1) if standalone_quantity else None)
                         for item in mentioned:
                             name = re.escape(item['name'])
-                            quantity = re.search(r'(?<!\w)(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*(?:porsi|bungkus|pcs|buah)?\s+' + name + r'\b|' + name + r'\s+(?:sebanyak\s+)?(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)(?:\s*(?:porsi|bungkus|pcs|buah))?\b', normalized, re.IGNORECASE)
-                            raw = (quantity.group(1) or quantity.group(2)).casefold() if quantity else None
+                            quantity = re.search(r'(?<!\w)(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*(?:porsi|bungkus|pcs|buah)?\s+' + name + r'\b|' + name + r'\s+(?:sebanyak\s+)?(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)(?:\s*(?:porsi|bungkus|pcs|buah))?\b', current_text, re.IGNORECASE)
+                            raw = (quantity.group(1) or quantity.group(2)).casefold() if quantity else (shared_raw.casefold() if shared_raw else None)
+                            if raw is None and order_context != current_text:
+                                quantity = re.search(r'(?<!\w)(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*(?:porsi|bungkus|pcs|buah)?\s+' + name + r'\b|' + name + r'\s+(?:sebanyak\s+)?(-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)(?:\s*(?:porsi|bungkus|pcs|buah))?\b', order_context, re.IGNORECASE)
+                                raw = (quantity.group(1) or quantity.group(2)).casefold() if quantity else None
                             if raw is None:
                                 audit('prepare_order', 'finished', result={'status': 'quantity_missing'})
+                                if len(mentioned) > 1:
+                                    return 'Berapa porsi masing-masing menu yang Anda inginkan? Masukkan jumlah 1 sampai 20.'
                                 return f'Berapa porsi {item["name"]} yang Anda inginkan? Masukkan jumlah 1 sampai 20.'
                             count = words.get(raw, int(raw) if re.fullmatch(r'-?\d+', raw) else 0)
                             if not 1 <= count <= 20:
@@ -656,7 +678,9 @@ async def run_conversation(message, settings, tenant_slug, internal_headers, *, 
                     if not menu_prefetched['data']:
                         return source_reply(cards)
                     return menu_lookup_reply(prompt, menu_prefetched['data'])
-                if re.search(r'\b(?:pesan|pesen|memesan|pesankan|order|siapkan|susun|buatkan|tambahkan|tambah|ambil|ambilkan)\b', prompt, re.IGNORECASE) and not asks_reservation(prompt):
+                order_request = re.search(r'\b(?:pesan|pesen|memesan|pesankan|order|siapkan|susun|buatkan|tambahkan|tambah|ambil|ambilkan)\b', prompt, re.IGNORECASE)
+                order_quantity_follow_up = isinstance(history, list) and bool(re.fullmatch(r'\s*(?:masing[- ]masing\s+)?(?:-?\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*(?:porsi|bungkus|pcs|buah)?[.!]?\s*', prompt, re.IGNORECASE))
+                if (order_request or order_quantity_follow_up) and not asks_reservation(prompt):
                     return await prepare_order()
                 clarification_help = None if reservation_context else reservation_clarification_help(prompt, history)
                 if clarification_help:

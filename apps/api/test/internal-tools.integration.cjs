@@ -13,8 +13,8 @@ test('internal read-only tools require service and signed tenant/session context
   try {
     await app.listen(0, '127.0.0.1'); const base = await app.getUrl();
     const sessions = app.get(ChatSessionsService);
-    const session = sessions.create('demo-padang');
-    const bound = sessions.context(session.token, 'demo-padang');
+    const session = await sessions.create('demo-padang');
+    const bound = await sessions.context(session.token, 'demo-padang');
     const headers = { 'x-internal-service-token': process.env.INTERNAL_TOOL_SERVICE_TOKEN, 'x-internal-context': bound.context, 'x-session-id': session.id };
     const get = (slug, resource, selected = headers) => fetch(`${base}/api/v1/internal/tenants/${slug}/${resource}`, { headers: selected });
     assert.equal((await get('demo-padang', 'menu', {})).status, 401);

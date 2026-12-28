@@ -10,7 +10,7 @@ async function capture(page: Page, name: string) {
 }
 
 async function session(page: Page) {
-  await page.route('**/chat/session', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.route('**/chat/session**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
 }
 async function open(page: Page) {
   await page.goto('/');
@@ -23,7 +23,7 @@ async function open(page: Page) {
 
 test('keyboard actions stay local, invalid actions disappear and mobile does not overflow', async ({ page }) => {
   await session(page);
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     input: 'Menu?', message: 'Rendang Rp35.000.', cards: [], actions: [
       { id: 'reservation', type: 'navigate', target: '#reservasi', label: 'Buka form reservasi' },
       { id: 'hours', type: 'prompt', message: 'Jam buka hari ini kapan?', label: 'Tanya jam buka' },
@@ -58,7 +58,7 @@ test('pending request blocks duplicate send and Escape returns focus', async ({ 
   let requests = 0;
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/chat/messages', async route => {
+  await page.route('**/chat/messages**', async route => {
     requests++;
     await waiting;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ input: 'Menu?', message: 'Data belum tersedia.', cards: [], actions: [] }) });
@@ -79,12 +79,12 @@ test('pending request blocks duplicate send and Escape returns focus', async ({ 
 test('order draft shows a backend quote and creates only after explicit UI confirmation', async ({ page }) => {
   await session(page);
   let orderRequests = 0, quoteRequests = 0;
-  await page.route('**/chat/orders/confirmations', route => {
+  await page.route('**/chat/orders/confirmations**', route => {
     quoteRequests++;
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { confirmationToken: 'c'.repeat(43), expiresAt: '2026-12-07T12:05:00.000Z', items: [{ id: '123e4567-e89b-12d3-a456-426614174000', name: 'Dendeng balado', price: 38000, quantity: 2, subtotal: 76000 }], total: 76000 } }) });
   });
-  await page.route('**/chat/orders', route => { orderRequests++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 'order-1', code: 'DS-demo', orderTotal: 76000, paymentStatus: 'pending', redirectUrl: 'https://app.sandbox.midtrans.com/snap/demo' } }) }); });
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/orders**', route => { orderRequests++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 'order-1', code: 'DS-demo', orderTotal: 76000, paymentStatus: 'pending', redirectUrl: 'https://app.sandbox.midtrans.com/snap/demo' } }) }); });
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     input: 'pesen dendeng balado 2 porsi', message: 'Saya siapkan draft 2 porsi Dendeng balado.',
     cards: [{ type: 'menu', data: [{ id: '123e4567-e89b-12d3-a456-426614174000', name: 'Dendeng balado', description: '', price: 38000, isAvailable: true }] }],
     actions: [{ id: 'order-dendeng', type: 'order', label: 'Tambahkan 2 porsi Dendeng balado ke pesanan', itemId: '123e4567-e89b-12d3-a456-426614174000', itemName: 'Dendeng balado', unitPrice: 38000, quantity: 2 }],
@@ -108,7 +108,7 @@ test('order draft shows a backend quote and creates only after explicit UI confi
 
 test('reset clears chat, reservation and order sections together', async ({ page }) => {
   await session(page);
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     message: 'Draft pesanan siap ditinjau.', cards: [], actions: [{ id: 'order', type: 'order', label: 'Tambah Dendeng', itemId: '123e4567-e89b-12d3-a456-426614174000', itemName: 'Dendeng balado', unitPrice: 38000, quantity: 3 }],
   }) }));
   await open(page);
@@ -124,7 +124,7 @@ test('reset clears chat, reservation and order sections together', async ({ page
 
 test('order draft and reservation action remain independent in one chat session', async ({ page }) => {
   await session(page);
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     input: 'Pesan dendeng dan reservasi besok', message: 'Draft pesanan dan reservasi siap ditinjau.',
     cards: [{ type: 'menu', data: [{ id: '123e4567-e89b-12d3-a456-426614174000', name: 'Dendeng balado', description: '', price: 38000, isAvailable: true }] }],
     actions: [
@@ -146,8 +146,8 @@ test('order draft and reservation action remain independent in one chat session'
 test('chat drops untrusted food-order actions', async ({ page }) => {
   await session(page);
   let orderRequests = 0;
-  await page.route('**/chat/orders', route => { orderRequests++; return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/orders**', route => { orderRequests++; return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     input: 'Siapkan 2 porsi Rendang sapi dan 1 porsi Dendeng balado',
     message: 'Usulan 2 porsi Rendang sapi, 1 porsi Dendeng balado, total Rp108.000. Belum dibuat.',
     cards: [{ type: 'menu', data: [
@@ -169,7 +169,7 @@ test('chat drops untrusted food-order actions', async ({ page }) => {
 test('availability action prefills only non-private reservation details', async ({ page }) => {
   await session(page);
   await page.route('**/reservation/*', route => route.fulfill({ status: 403, contentType: 'application/json', body: '{}' }));
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     input: 'Reservasi 4 orang besok jam 19.00', status: 'ok', message: 'Ada slot yang terlihat tersedia.',
     cards: [{ type: 'availability', data: { startAt: '2026-11-11T12:00:00Z', endAt: '2026-11-11T13:30:00Z', timezone: 'Asia/Jakarta', held: false, available: true } }],
     actions: [{ id: 'reservation-details', type: 'reservation', label: 'Lanjutkan reservasi', target: '#reservasi', date: '2026-11-11', time: '19:00', partySize: 4 }],
@@ -190,7 +190,7 @@ test('availability action prefills only non-private reservation details', async 
 test('expired session preserves draft and new session recovers', async ({ page }) => {
   await session(page);
   let requests = 0;
-  await page.route('**/chat/messages', route => {
+  await page.route('**/chat/messages**', route => {
     requests++;
     return requests === 1
       ? route.fulfill({ status: 403, contentType: 'application/json', body: '{}' })
@@ -209,7 +209,7 @@ test('expired session preserves draft and new session recovers', async ({ page }
 
 test('chat history survives refresh and user can send a follow-up', async ({ page }) => {
   await session(page);
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ input: 'Menu?', message: 'Berikut menu restoran.', cards: [], actions: [] }) }));
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ input: 'Menu?', message: 'Berikut menu restoran.', cards: [], actions: [] }) }));
   await open(page);
   await page.getByLabel('Pesan untuk asisten').fill('Menu?');
   await page.getByLabel('Pesan untuk asisten').press('Enter');
@@ -235,7 +235,7 @@ test('AI outage leaves private reservation form usable', async ({ page }) => {
     if (action === 'create') { created = true; return reply(200, { data: receipt }); }
     return reply(404, {});
   });
-  await page.route('**/chat/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route('**/chat/messages**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     input: 'Reservasi?', status: 'unavailable', message: 'Asisten belum tersedia.', cards: [],
     actions: [{ id: 'reservation-form', type: 'navigate', label: 'Buka form reservasi', target: '#reservasi' }],
   }) }));

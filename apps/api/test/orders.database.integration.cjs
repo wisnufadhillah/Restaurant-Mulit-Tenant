@@ -49,7 +49,7 @@ test('local chat order confirmation creates one PostgreSQL order and verified pa
   const base = `${origin}/api/v1`;
   let cookie = '', sessionId = '', orderId = '';
   try {
-    const sessionResponse = await fetch(`${base}/chat/session`, { method: 'POST', headers: { origin, 'content-type': 'application/json' } });
+    const sessionResponse = await fetch(`${base}/chat/session`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ tenantSlug: 'demo-padang' }) });
     assert.equal(sessionResponse.status, 200);
     const setCookie = sessionResponse.headers.getSetCookie?.() ?? [];
     cookie = setCookie.find(value => value.startsWith('restaurant_chat='))?.split(';', 1)[0] ?? '';

@@ -45,6 +45,11 @@
 .sela-chat-close { width: 44px; height: 44px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 24px; line-height: 1; border-radius: 50%; cursor: pointer; flex-shrink: 0; }
 .sela-chat-reset { min-height: 32px; padding: 4px 10px; border: 1px solid var(--senja-line); border-radius: 8px; background: var(--senja-paper); color: #20392b; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
 .sela-chat-markdown { display: grid; gap: 8px; }
+.sela-chat-sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid #dce3dd; font-size: 12px; }
+.sela-chat-sources summary { cursor: pointer; font-weight: 600; }
+.sela-chat-sources ul { display: grid; gap: 8px; margin: 8px 0 0; padding-inline-start: 18px; }
+.sela-chat-sources small { display: block; margin-top: 2px; color: #536358; }
+.sela-chat-sources p { margin: 4px 0 0; white-space: pre-wrap; }
 .sela-chat-markdown h3, .sela-chat-markdown h4, .sela-chat-markdown h5 { margin: 0; font-size: 13px; line-height: 1.4; }
 .sela-chat-markdown ul, .sela-chat-markdown ol { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
 .sela-chat-markdown blockquote { margin: 0; padding-inline-start: 10px; border-inline-start: 2px solid #b8c4b6; color: #536358; }

@@ -17,7 +17,9 @@ interface ChatMessage {
   content: string;
   actions?: ChatAction[];
   cards?: MenuCard[];
+  sources?: KnowledgeExcerpt[];
 }
+interface KnowledgeExcerpt { documentId: string; revision: number; position: number; title: string; text: string; }
 
 interface NavigateAction {
   type: "navigate";
@@ -41,9 +43,8 @@ interface OrderLine { id: string; name: string; price: number; quantity: number;
 interface OrderQuote { confirmationToken: string; expiresAt: string; items: (OrderLine & { subtotal: number })[]; total: number; }
 interface OrderRecord { id: string; code: string; orderTotal: number; paymentStatus: string; redirectUrl?: string; }
 
-const CHAT_HISTORY_KEY = "chatbot_history_v1";
-const CHAT_ORDER_DRAFT_KEY = "chatbot_order_draft_v1";
 const MAX_STORED_MESSAGES = 40;
+const tenantPath = (tenantSlug: string, path: string) => `${path}?tenantSlug=${encodeURIComponent(tenantSlug)}`;
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 function safeChatText(value: string) {
   return value.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[kontak disamarkan]").replace(/\+?\d[\d ()-]{6,}\d/g, candidate => /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : "[nomor disamarkan]");
@@ -86,9 +87,23 @@ function chatAction(value: unknown): ChatAction | undefined {
   return { type: "reservation", id: action.id, label: action.label, target: "#reservasi", date: action.date, time: action.time, partySize: Number(action.partySize) };
 }
 
-function readStoredHistory(): ChatMessage[] {
+function knowledgeExcerpts(value: unknown): KnowledgeExcerpt[] {
+  if (!Array.isArray(value)) return [];
+  const cards = value.filter(card => card && typeof card === "object" && (card as Record<string, unknown>).type === "knowledge");
+  if (!cards.length) return [];
+  const data = (cards[0] as Record<string, unknown>).data;
+  if (!Array.isArray(data)) return [];
+  return data.slice(0, 3).flatMap(raw => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const item = raw as Record<string, unknown>;
+    if (Object.keys(item).sort().join() !== "documentId,position,revision,text,title" || typeof item.documentId !== "string" || !/^[a-f0-9-]{36}$/i.test(item.documentId) || !Number.isSafeInteger(item.revision) || Number(item.revision) < 1 || !Number.isInteger(item.position) || Number(item.position) < 0 || Number(item.position) > 99 || typeof item.title !== "string" || !item.title.trim() || item.title.length > 200 || typeof item.text !== "string" || !item.text.trim() || item.text.length > 2000) return [];
+    return [{ documentId: item.documentId, revision: Number(item.revision), position: Number(item.position), title: item.title, text: item.text }];
+  });
+}
+
+function readStoredHistory(key: string): ChatMessage[] {
   try {
-    const raw = JSON.parse(sessionStorage.getItem(CHAT_HISTORY_KEY) ?? "null");
+    const raw = JSON.parse(sessionStorage.getItem(key) ?? "null");
     if (!Array.isArray(raw)) return [];
     return raw
       .filter(
@@ -107,7 +122,10 @@ function readStoredHistory(): ChatMessage[] {
   }
 }
 
-export default function ChatbotWidget() {
+export default function ChatbotWidget({ tenantSlug }: { tenantSlug: string }) {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(tenantSlug) || tenantSlug.length > 80) throw new Error("Invalid restaurant slug");
+  const historyKey = `chatbot_history_v1_${tenantSlug}`;
+  const orderDraftKey = `chatbot_order_draft_v1_${tenantSlug}`;
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -139,42 +157,42 @@ export default function ChatbotWidget() {
   }, [open]);
 
   useEffect(() => {
-    setMessages(readStoredHistory());
+    setMessages(readStoredHistory(historyKey));
     try {
-      const stored = JSON.parse(sessionStorage.getItem(CHAT_ORDER_DRAFT_KEY) ?? "null");
+      const stored = JSON.parse(sessionStorage.getItem(orderDraftKey) ?? "null");
       if (stored && typeof stored.idempotencyKey === "string" && Array.isArray(stored.items)) {
         const lines = stored.items.filter((line: unknown): line is OrderLine => Boolean(line && typeof line === "object" && typeof (line as OrderLine).id === "string" && typeof (line as OrderLine).name === "string" && Number.isSafeInteger((line as OrderLine).price) && Number.isInteger((line as OrderLine).quantity) && (line as OrderLine).quantity >= 1 && (line as OrderLine).quantity <= 20));
         if (lines.length) { setOrderLines(lines); setOrderKey(stored.idempotencyKey); setOrderLocked(stored.locked === true); }
       }
-    } catch { sessionStorage.removeItem(CHAT_ORDER_DRAFT_KEY); }
+    } catch { sessionStorage.removeItem(orderDraftKey); }
     setHydrated(true);
-  }, []);
+  }, [historyKey, orderDraftKey]);
 
   useEffect(() => {
     if (!hydrated) return;
     const completed = messages.filter((item) => item.content.trim().length > 0).map(({ role, content }) => ({ role, content })).slice(-MAX_STORED_MESSAGES);
-    sessionStorage.setItem(CHAT_HISTORY_KEY, JSON.stringify(completed));
-  }, [hydrated, messages]);
+    sessionStorage.setItem(historyKey, JSON.stringify(completed));
+  }, [hydrated, historyKey, messages]);
 
   useEffect(() => {
     if (!hydrated) return;
-    if (orderLines.length && orderKey) sessionStorage.setItem(CHAT_ORDER_DRAFT_KEY, JSON.stringify({ idempotencyKey: orderKey, items: orderLines, locked: orderLocked }));
-    else sessionStorage.removeItem(CHAT_ORDER_DRAFT_KEY);
-  }, [hydrated, orderLines, orderKey, orderLocked]);
+    if (orderLines.length && orderKey) sessionStorage.setItem(orderDraftKey, JSON.stringify({ idempotencyKey: orderKey, items: orderLines, locked: orderLocked }));
+    else sessionStorage.removeItem(orderDraftKey);
+  }, [hydrated, orderDraftKey, orderLines, orderKey, orderLocked]);
 
   useEffect(() => {
     if (!order?.id || order.paymentStatus === "settlement") return;
     let active = true;
     const refresh = async () => {
       try {
-        const response = await fetch(`/chat/orders/${order.id}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+        const response = await fetch(tenantPath(tenantSlug, `/chat/orders/${order.id}`), { cache: "no-store", signal: AbortSignal.timeout(5000) });
         const body = await response.json();
         if (active && response.ok && body.data && typeof body.data.paymentStatus === "string") setOrder(current => current ? { ...current, paymentStatus: body.data.paymentStatus } : current);
       } catch { /* The backend remains the payment status source. */ }
     };
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [order?.id, order?.paymentStatus]);
+  }, [tenantSlug, order?.id, order?.paymentStatus]);
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -197,8 +215,8 @@ export default function ChatbotWidget() {
   function resetChat() {
     abortRef.current?.abort();
     abortRef.current = null;
-    sessionStorage.removeItem(CHAT_HISTORY_KEY);
-    sessionStorage.removeItem(CHAT_ORDER_DRAFT_KEY);
+    sessionStorage.removeItem(historyKey);
+    sessionStorage.removeItem(orderDraftKey);
     setMessages([]);
     setInput("");
     setReservationAction(null);
@@ -259,7 +277,7 @@ export default function ChatbotWidget() {
     setOrderKey(key);
     setOrderBusy(true); setOrderNotice(""); setOrderQuote(null);
     try {
-      const response = await fetch("/chat/orders/confirmations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ customerName: orderName.trim(), idempotencyKey: key, items: orderLines.map(({ id, quantity }) => ({ id, quantity })) }), signal: AbortSignal.timeout(12000) });
+      const response = await fetch(tenantPath(tenantSlug, "/chat/orders/confirmations"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ customerName: orderName.trim(), idempotencyKey: key, items: orderLines.map(({ id, quantity }) => ({ id, quantity })) }), signal: AbortSignal.timeout(12000) });
       const body = await response.json();
       if (!response.ok || !body.data || typeof body.data.confirmationToken !== "string" || !Array.isArray(body.data.items) || !Number.isSafeInteger(body.data.total)) throw new Error(body.message || "Ringkasan pesanan belum dapat disiapkan.");
       setOrderQuote({ confirmationToken: body.data.confirmationToken, expiresAt: body.data.expiresAt, items: body.data.items, total: body.data.total });
@@ -272,7 +290,7 @@ export default function ChatbotWidget() {
     if (orderBusy || order || !orderQuote || !orderKey || !orderName.trim()) return;
     setOrderBusy(true); setOrderLocked(true); setOrderNotice("Mengirim order dan menyiapkan pembayaran Snap…");
     try {
-      const response = await fetch("/chat/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ customerName: orderName.trim(), idempotencyKey: orderKey, confirmationToken: orderQuote.confirmationToken, items: orderLines.map(({ id, quantity }) => ({ id, quantity })) }), signal: AbortSignal.timeout(20000) });
+      const response = await fetch(tenantPath(tenantSlug, "/chat/orders"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ customerName: orderName.trim(), idempotencyKey: orderKey, confirmationToken: orderQuote.confirmationToken, items: orderLines.map(({ id, quantity }) => ({ id, quantity })) }), signal: AbortSignal.timeout(20000) });
       const body = await response.json();
       if (!response.ok || !body.data || typeof body.data.id !== "string" || typeof body.data.code !== "string" || !Number.isSafeInteger(body.data.orderTotal) || typeof body.data.paymentStatus !== "string") throw new Error(body.message || "Order belum dapat dibuat. Draft dikunci untuk mencegah pesanan ganda; coba pulihkan dengan detail yang sama.");
       setOrder(body.data as OrderRecord);
@@ -304,9 +322,9 @@ export default function ChatbotWidget() {
     abortRef.current = controller;
 
     try {
-      const session = await fetch("/chat/session", { method: "POST" });
+      const session = await fetch(tenantPath(tenantSlug, "/chat/session"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tenantSlug }) });
       if (!session.ok) throw new Error("Sesi chat belum tersedia.");
-      const response = await fetch("/chat/messages", {
+      const response = await fetch(tenantPath(tenantSlug, "/chat/messages"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text }),
@@ -326,7 +344,7 @@ export default function ChatbotWidget() {
       const actions = Array.isArray(payload.actions) ? payload.actions.map(chatAction).filter((item): item is ChatAction => item !== undefined) : [];
       const cards = Array.isArray(payload.cards) ? payload.cards.map(chatCard).filter((item): item is MenuCard => item !== undefined) : [];
       addOrderActions(actions.filter((action): action is OrderAction => action.type === "order"));
-      setMessages([...requestMessages, { role: "assistant", content: payload.message, actions: actions.filter(action => action.type !== "order"), cards }]);
+      setMessages([...requestMessages, { role: "assistant", content: payload.message, actions: actions.filter(action => action.type !== "order"), cards, sources: knowledgeExcerpts(payload.cards) }]);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setMessages(messages);
@@ -457,6 +475,7 @@ export default function ChatbotWidget() {
                     ))}
                   </section>
                 ))}
+                {item.sources?.length ? <details className="sela-chat-sources" role="group" aria-label="Sumber jawaban"><summary>Sumber jawaban</summary><ul>{item.sources.map(source => <li key={`${source.documentId}:${source.revision}:${source.position}`}><strong>{source.title}</strong><small>Versi sumber {source.revision}</small><p>{source.text}</p></li>)}</ul></details> : null}
                 {item.actions?.map(action => (
                   <div className="sela-chat-actions" key={action.id}>
                     <button type="button" onClick={() => useAction(action)}>
@@ -476,7 +495,7 @@ export default function ChatbotWidget() {
           {orderDraft}
         </div>
 
-        {reservationAction && <ChatReservationForm key={`${reservationAction.date}-${reservationAction.time}-${reservationAction.partySize}`} action={reservationAction} onClose={close} />}
+        {reservationAction && <ChatReservationForm key={`${reservationAction.date}-${reservationAction.time}-${reservationAction.partySize}`} action={reservationAction} onClose={close} tenantSlug={tenantSlug} />}
         <footer className="sela-chat-footer" hidden={Boolean(reservationAction)}>
           {showManualFallback && <p className="sela-chat-fallback" role="status">Chat sedang kesulitan membantu reservasi. <a href="#reservasi" onClick={close}>Isi form manual</a></p>}
           <p className="sela-chat-error" role="status">

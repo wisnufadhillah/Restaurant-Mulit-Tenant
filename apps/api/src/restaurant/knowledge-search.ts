@@ -17,6 +17,7 @@ export interface KnowledgeExcerpt {
   text: string;
 }
 const STOP = new Set("apa apakah bagaimana boleh bisa saya kami kita yang dan atau di ke dari untuk dengan itu ini ada tentang tolong mau ingin nya".split(" "));
+const MINIMUM_SCORE = 0.3;
 function tokens(text: string): Set<string> {
   return new Set((text.normalize("NFKC").toLocaleLowerCase("id-ID").match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word.length >= 3 && !STOP.has(word)));
 }
@@ -59,7 +60,9 @@ export function searchKnowledge(tenantId: string, query: unknown, revisions: rea
       const matches = [...wanted].filter(word => words.has(word)).length;
       // Short queries need all their terms; broader queries need at least two.
       if (matches < Math.min(2, wanted.size)) continue;
-      candidates.push({ score: matches / wanted.size, excerpt: { documentId: row.documentId, revision: row.revision, title: row.title, position: chunk.position, text: chunk.text } });
+      const score = matches / wanted.size;
+      if (score < MINIMUM_SCORE) continue;
+      candidates.push({ score, excerpt: { documentId: row.documentId, revision: row.revision, title: row.title, position: chunk.position, text: chunk.text } });
     }
   }
   return candidates.sort((a, b) => b.score - a.score || (a.excerpt.documentId < b.excerpt.documentId ? -1 : a.excerpt.documentId > b.excerpt.documentId ? 1 : a.excerpt.position - b.excerpt.position)).slice(0, 3).map(row => row.excerpt);

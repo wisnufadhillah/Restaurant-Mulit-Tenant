@@ -44,15 +44,16 @@ services:
       PORT: "3001"
       STAFF_ORIGIN: ${STAFF_ORIGIN:?Set exact HTTPS frontend origin}
       API_ALLOWED_ORIGINS: ${STAFF_ORIGIN:?Set exact HTTPS frontend origin}
-      ASSISTANT_ORIGIN: http://127.0.0.1:8010
-      PAYMENTS_ENABLED: "true"
+      ASSISTANT_ORIGIN: ${ASSISTANT_ORIGIN:?Set private HTTPS assistant origin}
+      NODE_EXTRA_CA_CERTS: /run/secrets/assistant_tls_ca
+      PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
       MIDTRANS_IS_PRODUCTION: "false"
       MIDTRANS_SERVER_KEY_FILE: /run/secrets/midtrans_server_key
       DATABASE_RUNTIME_PASSWORD_FILE: /run/secrets/database_runtime_password
       ASSISTANT_GATEWAY_TOKEN_FILE: /run/secrets/assistant_gateway_token
       INTERNAL_TOOL_SERVICE_TOKEN_FILE: /run/secrets/internal_tool_service_token
       INTERNAL_CONTEXT_SECRET_FILE: /run/secrets/internal_context_secret
-    secrets: [database_runtime_password, assistant_gateway_token, internal_tool_service_token, internal_context_secret, midtrans_server_key]
+    secrets: [database_runtime_password, assistant_gateway_token, assistant_tls_ca, internal_tool_service_token, internal_context_secret, midtrans_server_key]
     volumes:
       - menu_images:/app/.local/menu-images
     networks: [private]
@@ -63,7 +64,7 @@ services:
     cpus: 0.50
     pids_limit: 128
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -77,23 +78,26 @@ services:
       dockerfile: infra/staging/assistant.Dockerfile
     restart: unless-stopped
     init: true
-    network_mode: service:api
+    networks: [private]
     depends_on:
       api:
         condition: service_healthy
     environment:
-      RESTAURANT_API_BASE_URL: http://127.0.0.1:3001
+      RESTAURANT_API_BASE_URL: http://api:3001
       AGNO_MODEL_ID: ${AGNO_MODEL_ID:?Select verified free model}
       AGNO_ALLOWED_MODELS: ${AGNO_ALLOWED_MODELS:?Set exact free model allowlist}
       ASSISTANT_GATEWAY_TOKEN_FILE: /run/secrets/assistant_gateway_token
       INTERNAL_TOOL_SERVICE_TOKEN_FILE: /run/secrets/internal_tool_service_token
       OPENROUTER_API_KEY_FILE: /run/secrets/openrouter_api_key
-    secrets: [assistant_gateway_token, internal_tool_service_token, openrouter_api_key]
+      ASSISTANT_TLS_CERT_FILE: /run/secrets/assistant_tls_certificate
+      ASSISTANT_TLS_KEY_FILE: /run/secrets/assistant_tls_key
+      ASSISTANT_TLS_CA_FILE: /run/secrets/assistant_tls_ca
+    secrets: [assistant_gateway_token, assistant_tls_certificate, assistant_tls_key, assistant_tls_ca, internal_tool_service_token, openrouter_api_key]
     mem_limit: 512m
     cpus: 0.50
     pids_limit: 128
     healthcheck:
-      test: [CMD, /app/agno-v2/.venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=3)"]
+      test: [CMD, /app/agno-v2/.venv/bin/python, -c, "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/secrets/assistant_tls_ca'); urllib.request.urlopen('https://assistant:8443/health', context=c, timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -179,6 +183,12 @@ secrets:
     file: ./.local/staging/postgres_password
   assistant_gateway_token:
     file: ./.local/staging/assistant_gateway_token
+  assistant_tls_certificate:
+    file: ./.local/staging/assistant_tls_certificate
+  assistant_tls_key:
+    file: ./.local/staging/assistant_tls_key
+  assistant_tls_ca:
+    file: ./.local/staging/assistant_tls_ca
   internal_tool_service_token:
     file: ./.local/staging/internal_tool_service_token
   internal_context_secret:

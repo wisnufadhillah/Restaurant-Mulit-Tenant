@@ -86,7 +86,7 @@ export default async function HomePage() {
               <p className="senja-eyebrow">MAKAN BERSAMA</p>
               <p>1–12 tamu · sesuai kapasitas meja</p>
             </div>
-            <ChatbotWidget />
+      <ChatbotWidget tenantSlug="demo-padang" />
           </div>
         </div>
         <div className="senja-shell">

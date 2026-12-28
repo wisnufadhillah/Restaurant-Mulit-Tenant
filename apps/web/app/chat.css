@@ -83,10 +83,10 @@
 @media (pointer: coarse) { .sela-chat-composer textarea { font-size: 16px; min-height: 44px; line-height: 22px; } .sela-chat-composer textarea::placeholder { font-size: 12px; } .sela-chat-panel .sela-chat-composer button { min-height: 44px; } }
 .sela-chat-composer button { display: grid; place-items: center; flex-shrink: 0; min-height: 44px; padding: 6px 14px; background: var(--senja-rust); color: #fffdf5; border: 1px solid var(--senja-rust); border-radius: 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .sela-chat-panel button:disabled { opacity: .55; cursor: wait; }
-.sela-chat-panel .sela-payment-button { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 56px; margin-top: 12px; padding: 10px 16px; border: 1px solid var(--senja-rust); border-radius: 12px; background: var(--senja-rust); color: #fffdf5; text-decoration: none; }
+.sela-chat-panel .sela-payment-button { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 56px; margin-top: 12px; padding: 10px 16px; border: 1px solid var(--senja-rust); border-radius: 12px; background: var(--senja-rust); color: #fffdf5; text-decoration: none; transition: background-color 140ms ease, border-color 140ms ease; }
 .sela-payment-button span { font-weight: 700; }
 .sela-payment-button small { margin-top: 2px; opacity: .9; }
-@media (hover: hover) { .sela-chat-panel .sela-payment-button:hover { background: #873e2d; } }
+@media (hover: hover) { .sela-chat-panel .sela-payment-button:hover { background: #1b3d2d; border-color: #1b3d2d; color: #fffdf5; } }
 .sela-chat-panel :focus-visible { outline: 2px solid #1e4b38; outline-offset: 3px; }
 .sela-chat-panel .sela-chat-error { font-size: 12px; color: #8a291c; margin: 8px 0; }
 .sela-chat-panel .sela-chat-fallback { flex-shrink: 0; margin: 0; font-size: 12px; line-height: 1.4; }
@@ -99,11 +99,14 @@
 .sela-chat-footer .sela-chat-card { display: grid; gap: 6px; margin-top: 0; padding-top: 8px; }
 .sela-chat-footer .sela-order-draft { min-height: 0; max-height: 160px; overflow-y: auto; }
 .sela-order-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
-.sela-order-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-block: 5px; border-top: 1px solid #eef1e9; }
+.sela-order-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding-block: 5px; border-top: 1px solid #eef1e9; }
 .sela-order-line p { margin: 0; line-height: 1.4; }
 .sela-order-line button { justify-self: end; min-height: 44px; padding: 6px 9px; font-size: 11px; }
-.sela-order-name { display: block; margin-top: 6px; font-size: 13px; font-weight: 600; }
-.sela-chat-footer input,.sela-chat-card input { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--senja-muted); border-radius: 8px; background: var(--senja-paper); color: var(--senja-ink); font: inherit; font-size: 16px; }
+.sela-order-name { display: block; margin-top: 6px; color: var(--senja-ink); font-size: 13px; font-weight: 700; }
+.sela-order-name-hint { display: block; margin-top: -2px; color: var(--senja-muted); font-size: 12px; }
+.sela-chat-footer input,.sela-chat-card input,.sela-chat-log .sela-order-draft input { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; margin-top: 6px; padding: 10px 12px; border: 1px solid #aeb9ad; border-radius: 9px; background: #fffdf7; color: var(--senja-ink); font: inherit; font-size: 16px; }
+.sela-chat-log .sela-order-draft input::placeholder { color: #7b8379; opacity: 1; }
+.sela-chat-log .sela-order-draft input:focus { border-color: var(--senja-rust); box-shadow: 0 0 0 3px rgb(38 77 56 / .14); outline: 2px solid var(--senja-rust); outline-offset: 1px; }
 .sela-chat-footer .sela-chat-card > button,.sela-chat-order-area > button { width: 100%; margin-block: 8px; }
 @media (hover: hover) { .sela-chat-card button:hover,.sela-chat-order-area > button:hover { background: #e5ebdc; } }
 .sela-chat-card small { display: block; margin-top: 12px; color: #536358; }
@@ -117,7 +120,11 @@
 .sela-chat-menu-item p { margin: 0; }
 .sela-chat-menu-item button { justify-self: stretch; min-height: 44px; padding: 7px 12px; }
 .sela-chat-panel .sela-order-line p { margin: 0; font-size: 13px; line-height: 1.45; }
-.sela-chat-panel .sela-order-line button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; }
+.sela-chat-panel .sela-order-line button { display: grid; place-items: center; width: auto; min-width: 44px; height: 44px; padding: 0 6px; border: 0; background: transparent; }
+.sela-chat-log .sela-order-draft { width: 100%; max-width: 100%; box-sizing: border-box; margin-top: 0; padding: 12px; border-radius: 12px; box-shadow: none; }
+.sela-chat-log .sela-order-draft > button { width: 100%; margin-block: 8px; min-height: 46px; border: 1px solid var(--senja-rust); border-radius: 10px; background: var(--senja-rust); color: #fffdf5; font-weight: 700; transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease; }
+@media (hover: hover) { .sela-chat-log .sela-order-draft > button:not(:disabled):hover { background: #1b3d2d; border-color: #1b3d2d; transform: translateY(-1px); } }
+.sela-chat-log .sela-order-draft > button:disabled { background: #d9ddd6; border-color: #c5ccc3; color: #7a8179; cursor: not-allowed; }
 .sela-order-draft { min-height: 0; }
 .sela-chat-panel .sela-chat-cart-notice { margin: 0 0 8px; font-size: 12px; line-height: 1.5; }
 .sela-chat-cart-notice:empty { display: none; }

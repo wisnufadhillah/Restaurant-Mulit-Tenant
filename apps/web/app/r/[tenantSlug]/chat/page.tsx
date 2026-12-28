@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import ChatbotWidget from "../../../components/ChatbotWidget";
 import { API_ORIGIN } from "../../../staff-session";
 
-export default async function RestaurantChatPage({ params }: PageProps<"/r/[tenantSlug]/chat">) {
+export default async function RestaurantChatPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(tenantSlug) || tenantSlug.length > 80) notFound();
   try {

@@ -204,6 +204,26 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(result['attempted_requests'], 0)
 
+    async def test_multi_item_order_accepts_shared_quantity_follow_up(self):
+        menu = {'data': [
+            {'id': '11111111-1111-4111-8111-111111111111', 'name': 'Ayam pop', 'description': 'Demo', 'price': 28000, 'isAvailable': True},
+            {'id': '22222222-2222-4222-8222-222222222222', 'name': 'Es teh tawar', 'description': 'Demo', 'price': 5000, 'isAvailable': True},
+        ], 'source': 'restaurant_api'}
+        api = httpx.MockTransport(lambda _: httpx.Response(200, json=menu))
+        first = await run_gateway(self.request('Aku mau pesan ayam pop, es teh tawar'), model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(lambda _: self.fail('Order parsing should not call model')), api_transport=api)
+        self.assertIn('masing-masing', first['message'])
+        second_request = self.request('Masing-masing 1')
+        second_request = second_request.model_copy(update={'history': [
+            {'role': 'user', 'content': 'Aku mau pesan ayam pop, es teh tawar'},
+            {'role': 'assistant', 'content': first['message']},
+        ]})
+        second = await run_gateway(second_request, model_settings=SETTINGS,
+            model_transport=httpx.MockTransport(lambda _: self.fail('Order parsing should not call model')), api_transport=api)
+        self.assertEqual(sorted((action['itemName'], action['quantity']) for action in second['actions'] if action['type'] == 'order'), [
+            ('Ayam pop', 1), ('Es teh tawar', 1),
+        ])
+
     async def test_empty_knowledge_abstains_without_inference(self):
         def forbidden(_):
             self.fail('Empty policy evidence must not invoke model')
